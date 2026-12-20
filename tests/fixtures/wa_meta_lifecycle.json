@@ -1,0 +1,47 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {"display_phone_number": "923000000001", "phone_number_id": "106540352242922"},
+            "state_sync": [
+              {"type": "contact", "contact": {"full_name": "Ayesha (Gulberg)", "first_name": "Ayesha", "phone_number": "923001234567", "user_id": "PK.13491208655302741918"}, "action": "add", "metadata": {"timestamp": "1797829000"}},
+              {"type": "contact", "contact": {"full_name": "Old Customer", "phone_number": "923009999999"}, "action": "remove", "metadata": {"timestamp": "1797829000"}}
+            ]
+          },
+          "field": "smb_app_state_sync"
+        },
+        {
+          "value": {
+            "event": "PARTNER_REMOVED",
+            "waba_info": {"waba_id": "980198427658004", "owner_business_id": "2329417887457253"},
+            "disconnection_info": {"reason": "PRIMARY_INACTIVITY", "initiated_by": "SYSTEM"}
+          },
+          "field": "account_update"
+        },
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {"display_phone_number": "923000000001", "phone_number_id": "106540352242922"},
+            "history": [
+              {"errors": [{"code": 2593109, "title": "History sync is turned off by the business from the WhatsApp Business App"}]}
+            ]
+          },
+          "field": "history"
+        },
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {"display_phone_number": "923000000001", "phone_number_id": "106540352242922"},
+            "statuses": [{"id": "wamid.X", "status": "delivered", "timestamp": "1797829000", "recipient_id": "923001234567"}]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}

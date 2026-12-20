@@ -1,0 +1,36 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {"display_phone_number": "923000000001", "phone_number_id": "106540352242922"},
+            "contacts": [{"profile": {"name": "Ayesha"}, "wa_id": "923001234567", "user_id": "PK.13491208655302741918"}],
+            "messages": [
+              {
+                "from": "923001234567",
+                "from_user_id": "PK.13491208655302741918",
+                "id": "wamid.IN-0001",
+                "timestamp": "1797829200",
+                "type": "text",
+                "text": {"body": "Assalam o alaikum, ye teddy bear available hai?"}
+              },
+              {
+                "from": "923001234567",
+                "id": "wamid.IN-0002",
+                "timestamp": "1797829260",
+                "type": "image",
+                "image": {"caption": "yeh wala", "mime_type": "image/jpeg", "id": "media-777"},
+                "context": {"from": "923000000001", "id": "wamid.OLD"}
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}

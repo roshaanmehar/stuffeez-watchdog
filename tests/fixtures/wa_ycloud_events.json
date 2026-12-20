@@ -1,0 +1,92 @@
+[
+  {
+    "id": "evt_in_1",
+    "type": "whatsapp.inbound_message.received",
+    "apiVersion": "v2",
+    "createTime": "2026-12-21T05:00:01.000Z",
+    "whatsappInboundMessage": {
+      "id": "63f872f6741c165b4342a751",
+      "wamid": "wamid.YC-IN-1",
+      "wabaId": "WABA-ID",
+      "from": "+923001234567",
+      "fromUserId": "PK.13491208655302741918",
+      "customerProfile": {"name": "Ayesha"},
+      "to": "+923000000001",
+      "sendTime": "2026-12-21T05:00:00.000Z",
+      "type": "text",
+      "text": {"body": "Price kya hai?"}
+    }
+  },
+  {
+    "id": "evt_echo_1",
+    "type": "whatsapp.smb.message.echoes",
+    "apiVersion": "v2",
+    "createTime": "2026-12-21T05:03:01.000Z",
+    "whatsappMessage": {
+      "id": "MESSAGE_ID",
+      "wamid": "wamid.YC-OUT-1",
+      "wabaId": "WABA-ID",
+      "from": "+923000000001",
+      "to": "+923001234567",
+      "type": "text",
+      "text": {"body": "Rs 2,450"},
+      "status": "sent",
+      "createTime": "2026-12-21T05:03:00.000Z",
+      "sendTime": "2026-12-21T05:03:00.000Z",
+      "toUserId": "PK.13491208655302741918"
+    }
+  },
+  {
+    "id": "evt_hist_in",
+    "type": "whatsapp.smb.history",
+    "apiVersion": "v2",
+    "createTime": "2026-12-21T05:10:00.000Z",
+    "phase": 1,
+    "progress": 40,
+    "whatsappInboundMessage": {
+      "id": "X1",
+      "wamid": "wamid.YC-H-1",
+      "wabaId": "WABA-ID",
+      "from": "+923007654321",
+      "to": "+923000000001",
+      "type": "text",
+      "text": {"body": "Order kab aayega?"},
+      "customerProfile": {"name": "Bilal"},
+      "sendTime": "2026-06-10T09:00:00.000Z"
+    }
+  },
+  {
+    "id": "evt_hist_out",
+    "type": "whatsapp.smb.history",
+    "apiVersion": "v2",
+    "createTime": "2026-12-21T05:10:00.000Z",
+    "phase": 1,
+    "progress": 60,
+    "whatsappMessage": {
+      "id": "X2",
+      "wamid": "wamid.YC-H-2",
+      "wabaId": "WABA-ID",
+      "from": "+923000000001",
+      "to": "+923007654321",
+      "type": "text",
+      "text": {"body": "Kal"},
+      "status": "sent",
+      "sendTime": "2026-06-10T09:12:00.000Z"
+    }
+  },
+  {
+    "id": "evt_hist_progress",
+    "type": "whatsapp.smb.history",
+    "apiVersion": "v2",
+    "createTime": "2026-12-21T05:11:00.000Z",
+    "phase": 1,
+    "progress": 100
+  },
+  {
+    "id": "evt_acct",
+    "type": "whatsapp.business_account.updated",
+    "apiVersion": "v2",
+    "createTime": "2026-12-21T06:00:00.000Z",
+    "whatsappBusinessAccount": {"id": "WABA-ID", "updateEvent": "PARTNER_REMOVED"}
+  }
+]
