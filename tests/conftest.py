@@ -1,13 +1,25 @@
+import base64
 import os
+import time
 from dataclasses import replace
 
-import psycopg
-import pytest
+# Before anything imports chatwatch.web: a developer's real .env (with the
+# production Supabase URL) must never reach a test.
+os.environ["CHATWATCH_NO_DOTENV"] = "1"
 
-from chatwatch.config import Settings
-from chatwatch.db import connect, migrate
+import jwt  # noqa: E402
+import psycopg  # noqa: E402
+import pytest  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
+
+from chatwatch.config import Settings  # noqa: E402
+from chatwatch.db import connect, migrate  # noqa: E402
 
 TEST_DB = os.environ.get("TEST_DATABASE_URL", "postgresql://chatwatch:chatwatch@127.0.0.1:5434/chatwatch_test")
+
+FAKE_FAPI = "clerk.example.test"
+FAKE_PK = "pk_test_" + base64.b64encode((FAKE_FAPI + "$").encode()).decode().rstrip("=")
+APP_ORIGIN = "https://watch.example.test"
 
 BASE_ENV = {
     "DATABASE_URL": TEST_DB,
@@ -18,9 +30,14 @@ BASE_ENV = {
     "IG_VERIFY_TOKEN": "ig-verify",
     "WA_VERIFY_TOKEN": "wa-verify",
     "BUSINESS_HOURS": "mon-sun 10:00-22:00",
-    "DASHBOARD_PASSWORD": "pw",
     "ALERTS_ENABLED": "false",
     "SILENCE_ALERT_HOURS": "0",
+    "CLERK_PUBLISHABLE_KEY": FAKE_PK,
+    "CLERK_AUTHORIZED_PARTIES": APP_ORIGIN,
+    "MANAGER_CLERK_IDS": "user_boss",
+    "CRON_SECRET": "cron-secret",
+    "VAPID_PUBLIC_KEY": "test-public",
+    "VAPID_PRIVATE_KEY": "test-private",
 }
 
 
@@ -52,3 +69,27 @@ def db():
     migrate(TEST_DB)
     yield conn
     conn.close()
+
+
+class FakeClerk:
+    """Signs session tokens the way Clerk does (RS256, iss = frontend API),
+    with a key of our own, and plays Clerk's JWKS endpoint for the verifier."""
+
+    def __init__(self):
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def get_signing_key_from_jwt(self, token):
+        return type("Key", (), {"key": self.key.public_key()})()
+
+    def token(self, sub, azp=APP_ORIGIN, iss="https://" + FAKE_FAPI, ttl=60, key=None, **extra):
+        now = int(time.time())
+        claims = {"sub": sub, "iss": iss, "azp": azp, "iat": now, "nbf": now, "exp": now + ttl, "sid": "sess_1", **extra}
+        return jwt.encode(claims, key or self.key, algorithm="RS256")
+
+    def auth(self, sub, **kw):
+        return {"Authorization": "Bearer " + self.token(sub, **kw)}
+
+
+@pytest.fixture
+def fake_clerk():
+    return FakeClerk()

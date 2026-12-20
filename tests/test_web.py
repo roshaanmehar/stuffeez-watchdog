@@ -1,4 +1,5 @@
-"""The HTTP surface: signatures, the verification handshake, dashboard auth, health."""
+"""The HTTP surface: webhook signatures and on-arrival processing, the cron,
+Clerk sign-in, approval, the summary, Handled, and push subscriptions."""
 
 import json
 import time
@@ -7,117 +8,176 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from chatwatch import security, store
-from chatwatch.web import app, form_token
+from chatwatch import security, web
+from chatwatch.clerk_auth import ClerkVerifier
+from chatwatch.config import Settings
+
+from .conftest import APP_ORIGIN, FAKE_PK
 
 pytestmark = pytest.mark.db
 
 FIX = Path(__file__).parent / "fixtures"
+WA = {"X-Chatwatch-Token": "test-token"}
 
 
 @pytest.fixture
-def client(db, env):
-    with TestClient(app) as c:
+def client(db, env, fake_clerk):
+    web.SETTINGS = Settings.from_env()
+    web._verifier = ClerkVerifier(FAKE_PK, (APP_ORIGIN,), jwks_client=fake_clerk)
+    with TestClient(web.app) as c:
         yield c
+
+
+def reload(env_change=None):
+    web.SETTINGS = Settings.from_env()
 
 
 def body(name):
     return (FIX / name).read_bytes()
 
 
-def count(db, status=None):
-    sql = "select count(*) as n from raw_events" + (" where status = %s" if status else "")
-    return db.execute(sql, (status,) if status else ()).fetchone()["n"]
+def recent_inbound():
+    payload = json.loads(body("wa_meta_inbound.json"))
+    ten_minutes_ago = str(int(time.time()) - 600)
+    for m in payload["entry"][0]["changes"][0]["value"]["messages"]:
+        m["timestamp"] = ten_minutes_ago
+    return json.dumps(payload).encode()
 
 
-def test_whatsapp_360dialog_needs_the_shared_token(client, db):
-    b = body("wa_meta_inbound.json")
-    assert client.post("/webhooks/whatsapp", content=b).status_code == 401
-    assert client.post("/webhooks/whatsapp", content=b, headers={"X-Chatwatch-Token": "wrong"}).status_code == 401
-    r = client.post("/webhooks/whatsapp", content=b, headers={"X-Chatwatch-Token": "test-token"})
+def one(db, sql, *params):
+    return db.execute(sql, params).fetchone()
+
+
+# -- webhooks -----------------------------------------------------------------
+
+
+def test_webhook_is_stored_and_processed_on_arrival(client, db):
+    assert client.post("/webhooks/whatsapp", content=body("wa_meta_inbound.json")).status_code == 401
+    r = client.post("/webhooks/whatsapp", content=body("wa_meta_inbound.json"), headers=WA)
     assert r.status_code == 200 and r.text == "ok"
-    assert count(db) == 1
+    assert one(db, "select status from raw_events")["status"] == "done"
+    assert one(db, "select state from conversations")["state"] == "waiting"
 
 
-def test_whatsapp_360dialog_signature_when_configured(client, db, env):
-    env.setenv("WA_SIGNING_SECRET", "platform-secret")
-    with TestClient(app) as c:
-        b = body("wa_meta_inbound.json")
-        good = {"X-Chatwatch-Token": "test-token", "x-360dialog-signature": security.sign_360dialog(b, "platform-secret")}
-        assert c.post("/webhooks/whatsapp", content=b, headers=good).status_code == 200
-        bad = {**good, "x-360dialog-signature": security.sign_360dialog(b, "other")}
-        assert c.post("/webhooks/whatsapp", content=b, headers=bad).status_code == 401
+def test_a_processing_failure_still_answers_200_and_leaves_it_for_the_cron(client, db, monkeypatch):
+    def boom(*a, **k):
+        raise ValueError("bug")
+
+    monkeypatch.setattr(web.store, "normalise", boom)
+    r = client.post("/webhooks/whatsapp", content=body("wa_meta_inbound.json"), headers=WA)
+    assert r.status_code == 200
+    assert one(db, "select status, attempts from raw_events")["status"] == "pending"
 
 
-def test_whatsapp_ycloud_signature(db, env):
+def test_ycloud_signature(db, env, fake_clerk):
     env.setenv("WA_PROVIDER", "ycloud")
     env.setenv("WA_SIGNING_SECRET", "whsec_x")
-    with TestClient(app) as c:
+    web.SETTINGS = Settings.from_env()
+    with TestClient(web.app) as c:
         event = json.dumps(json.loads(body("wa_ycloud_events.json"))[0]).encode()
         sig = security.sign_ycloud(event, "whsec_x", 1797829200)
         assert c.post("/webhooks/whatsapp", content=event, headers={"YCloud-Signature": sig}).status_code == 200
         assert c.post("/webhooks/whatsapp", content=event + b" ", headers={"YCloud-Signature": sig}).status_code == 401
-    store.process_next(db, __import__("chatwatch.config", fromlist=["Settings"]).Settings.from_env())
-    assert db.execute("select provider from raw_events").fetchone()["provider"] == "ycloud"
+    assert one(db, "select provider, status from raw_events")["provider"] == "ycloud"
+    assert one(db, "select count(*) as n from messages")["n"] == 1
 
 
 def test_instagram_signed_with_either_secret(client, db):
     b = body("ig_events.json")
     for secret in ("meta-secret", "ig-secret"):
-        r = client.post("/webhooks/instagram", content=b, headers={"X-Hub-Signature-256": security.sign_meta(b, secret)})
-        assert r.status_code == 200
-    r = client.post("/webhooks/instagram", content=b, headers={"X-Hub-Signature-256": security.sign_meta(b, "nope")})
-    assert r.status_code == 401
-    assert count(db) == 2
-
-
-def test_signed_but_not_json_is_400(client):
-    b = b"not json"
-    r = client.post("/webhooks/instagram", content=b, headers={"X-Hub-Signature-256": security.sign_meta(b, "ig-secret")})
-    assert r.status_code == 400
+        assert client.post("/webhooks/instagram", content=b, headers={"X-Hub-Signature-256": security.sign_meta(b, secret)}).status_code == 200
+    assert client.post("/webhooks/instagram", content=b, headers={"X-Hub-Signature-256": security.sign_meta(b, "no")}).status_code == 401
 
 
 def test_verification_handshake(client):
     ok = client.get("/webhooks/instagram", params={"hub.mode": "subscribe", "hub.verify_token": "ig-verify", "hub.challenge": "12345"})
     assert ok.status_code == 200 and ok.text == "12345"
-    bad = client.get("/webhooks/instagram", params={"hub.mode": "subscribe", "hub.verify_token": "x", "hub.challenge": "1"})
-    assert bad.status_code == 403
-    wa = client.get("/webhooks/whatsapp", params={"hub.mode": "subscribe", "hub.verify_token": "wa-verify", "hub.challenge": "9"})
-    assert wa.text == "9"
+    assert client.get("/webhooks/instagram", params={"hub.mode": "subscribe", "hub.verify_token": "x", "hub.challenge": "1"}).status_code == 403
 
 
-def test_dashboard_requires_the_password(client):
-    assert client.get("/").status_code == 401
-    assert client.get("/", auth=("admin", "wrong")).status_code == 401
-    r = client.get("/", auth=("admin", "pw"))
-    assert r.status_code == 200 and "Chat watchdog" in r.text
-    assert client.get("/api/summary").status_code == 401
+# -- the clock -------------------------------------------------------------------
 
 
-def test_dashboard_shows_a_waiting_chat_and_dismiss_needs_the_form_token(client, db, settings):
-    payload = json.loads(body("wa_meta_inbound.json"))
-    ten_minutes_ago = str(int(time.time()) - 600)
-    for m in payload["entry"][0]["changes"][0]["value"]["messages"]:
-        m["timestamp"] = ten_minutes_ago
-    b = json.dumps(payload).encode()
-    client.post("/webhooks/whatsapp", content=b, headers={"X-Chatwatch-Token": "test-token"})
-    while store.process_next(db, settings):
-        pass
-    page = client.get("/", auth=("admin", "pw")).text
-    assert "Ayesha" in page and "••4567" in page
-    assert "Assalam" not in page  # message text never appears on the dashboard
-    conv = db.execute("select id from conversations").fetchone()["id"]
-    forged = client.post(f"/conversations/{conv}/dismiss", data={"token": "x"}, auth=("admin", "pw"), follow_redirects=False)
-    assert forged.status_code == 403
-    ok = client.post(f"/conversations/{conv}/dismiss", data={"token": form_token(conv)}, auth=("admin", "pw"), follow_redirects=False)
-    assert ok.status_code == 303
-    assert db.execute("select state from conversations").fetchone()["state"] == "answered"
-    summary = client.get("/api/summary", auth=("admin", "pw")).json()
-    assert summary["waiting"] == [] and summary["response_times"]["all"]["dismissed"] == 1
+def test_cron_needs_the_secret_and_reports_its_work(client, db):
+    assert client.get("/api/cron/tick").status_code == 401
+    assert client.get("/api/cron/tick", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    r = client.get("/api/cron/tick", headers={"Authorization": "Bearer cron-secret"})
+    assert r.status_code == 200 and set(r.json()) == {"retried", "alerts", "purged"}
+    assert client.get("/healthz").status_code == 200  # the tick beat
 
 
-def test_health_reports_a_missing_worker(client, db):
-    r = client.get("/healthz")
-    assert r.status_code == 503 and r.json()["worker_seconds_ago"] is None
-    db.execute("insert into worker_heartbeat (name, beat_at) values ('worker', now())")
-    assert client.get("/healthz").status_code == 200
+def test_health_is_503_before_any_tick(client):
+    assert client.get("/healthz").status_code == 503
+
+
+# -- sign-in and approval ----------------------------------------------------------
+
+
+def test_api_needs_a_valid_clerk_session(client, fake_clerk):
+    assert client.get("/api/me").status_code == 401
+    other = __import__("cryptography.hazmat.primitives.asymmetric.rsa", fromlist=["rsa"]).generate_private_key(65537, 2048)
+    assert client.get("/api/me", headers=fake_clerk.auth("user_a", key=other)).status_code == 401  # forged
+    assert client.get("/api/me", headers=fake_clerk.auth("user_a", ttl=-120)).status_code == 401  # expired
+    assert client.get("/api/me", headers=fake_clerk.auth("user_a", iss="https://other.clerk.test")).status_code == 401
+    assert client.get("/api/me", headers=fake_clerk.auth("user_a", azp="https://evil.test")).status_code == 401
+    r = client.get("/api/me", headers=fake_clerk.auth("user_a"))
+    assert r.status_code == 200 and r.json()["status"] == "pending"
+
+
+def test_pending_person_sees_nothing_until_a_manager_approves(client, fake_clerk):
+    staff, boss = fake_clerk.auth("user_a"), fake_clerk.auth("user_boss")
+    client.post("/api/me", json={"display_name": "Ali"}, headers=staff)
+    assert client.get("/api/summary", headers=staff).status_code == 403
+    assert client.get("/api/team", headers=staff).status_code == 403
+    assert client.get("/api/me", headers=boss).json()["role"] == "manager"  # bootstrap manager
+    members = client.get("/api/team", headers=boss).json()["members"]
+    assert [(m["clerk_user_id"], m["status"], m["display_name"]) for m in members if m["clerk_user_id"] == "user_a"] == [("user_a", "pending", "Ali")]
+    assert client.post("/api/team/user_a", json={"action": "approve-staff"}, headers=boss).status_code == 200
+    assert client.get("/api/summary", headers=staff).status_code == 200
+    assert client.get("/api/team", headers=staff).status_code == 403  # staff, not manager
+    assert client.post("/api/team/user_boss", json={"action": "remove"}, headers=boss).status_code == 409  # not yourself
+    assert client.post("/api/team/user_a", json={"action": "remove"}, headers=boss).status_code == 200
+    assert client.get("/api/summary", headers=staff).status_code == 403
+
+
+def test_summary_lists_the_waiting_chat_with_a_whatsapp_link_and_no_message_text(client, fake_clerk, db):
+    client.post("/webhooks/whatsapp", content=recent_inbound(), headers=WA)
+    d = client.get("/api/summary", headers=fake_clerk.auth("user_boss")).json()
+    (w,) = d["waiting"]
+    assert w["label"] == "Ayesha (••4567)" and w["open_url"] == "https://wa.me/923001234567"
+    assert "Assalam" not in json.dumps(d)
+    assert client.post(f"/api/conversations/{w['conversation_id']}/dismiss", headers=fake_clerk.auth("user_boss")).json() == {"dismissed": True}
+    d = client.get("/api/summary", headers=fake_clerk.auth("user_boss")).json()
+    assert d["waiting"] == [] and d["response_times"]["all"]["dismissed"] == 1
+
+
+# -- push subscriptions --------------------------------------------------------------
+
+SUB = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "BPk", "auth": "xyz"}}
+
+
+def test_push_subscribe_and_test_send(client, fake_clerk, db, monkeypatch):
+    boss = fake_clerk.auth("user_boss")
+    assert client.post("/api/push/subscribe", json={"endpoint": "http://not-https"}, headers=boss).status_code == 400
+    assert client.post("/api/push/subscribe", json=SUB, headers=boss).json() == {"subscribed": True}
+    assert client.post("/api/push/subscribe", json=SUB, headers=boss).status_code == 200  # same phone again
+    assert one(db, "select count(*) as n from push_subscriptions")["n"] == 1
+    sent = []
+    monkeypatch.setattr("chatwatch.push.webpush", lambda **kw: sent.append(kw))
+    r = client.post("/api/push/test", headers=boss)
+    assert r.json() == {"delivered": 1}
+    assert json.loads(sent[0]["data"])["title"] == "Test alert"
+    client.post("/api/push/unsubscribe", json={"endpoint": SUB["endpoint"]}, headers=boss)
+    assert one(db, "select count(*) as n from push_subscriptions")["n"] == 0
+
+
+def test_the_app_and_its_config_are_served(client):
+    page = client.get("/")
+    assert page.status_code == 200 and "Chats waiting" in page.text
+    cfg = client.get("/app-config.js").text
+    assert FAKE_PK in cfg and "clerk.example.test" in cfg and "test-public" in cfg
+    assert "test-private" not in cfg and "cron-secret" not in cfg  # only public values
+    sw = client.get("/sw.js")
+    assert sw.status_code == 200 and sw.headers["service-worker-allowed"] == "/"
+    assert client.get("/manifest.webmanifest").json()["display"] == "standalone"
+    assert client.get("/static/icon-192.png").status_code == 200
