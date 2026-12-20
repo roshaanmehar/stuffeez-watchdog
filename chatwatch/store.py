@@ -54,14 +54,22 @@ def normalise(channel: str, provider: str, body: Any, settings: Settings) -> Nor
     return whatsapp_meta.normalise(body, settings.wa_business_numbers)
 
 
-def process_next(conn: psycopg.Connection, settings: Settings) -> bool:
-    """Claim one pending raw event and apply it. False when the queue is empty."""
+def process_next(conn: psycopg.Connection, settings: Settings, event_id: int | None = None) -> bool:
+    """Claim one pending raw event (the oldest due, or ``event_id``) and apply it.
+    False when there is nothing to claim."""
     with conn.transaction():
-        row = conn.execute(
-            "select id, channel, provider, body, attempts from raw_events"
-            " where status = 'pending' and available_at <= now()"
-            " order by available_at, id limit 1 for update skip locked"
-        ).fetchone()
+        if event_id is None:
+            row = conn.execute(
+                "select id, channel, provider, body, attempts from raw_events"
+                " where status = 'pending' and available_at <= now()"
+                " order by available_at, id limit 1 for update skip locked"
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "select id, channel, provider, body, attempts from raw_events"
+                " where id = %s and status = 'pending' for update skip locked",
+                (event_id,),
+            ).fetchone()
         if row is None:
             return False
         try:

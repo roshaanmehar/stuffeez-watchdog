@@ -1,21 +1,18 @@
-"""Sending alerts. One interface, so Firebase push or a mobile app can be added
-beside Telegram without touching the SLA logic.
+"""What an alert says, and the interface every way of sending one implements.
 
 What leaves the server is kept to what staff need to find the chat: the
 channel, the name staff saved or the customer's profile name, the last digits
 of the number (unless ALERT_SHOW_FULL_NUMBER), and how long they have waited.
-Never the message text.
+Never the message text. A push notification passes through the browser
+vendor's push service (Google, Apple, Mozilla), so this matters.
 """
 
 from __future__ import annotations
 
-import html
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
-
-import httpx
 
 log = logging.getLogger(__name__)
 
@@ -25,8 +22,8 @@ SUMMARY = "summary"
 SILENCE = "silence"
 ACCOUNT = "account"
 
-# Who hears about what. Summaries go to both; problems with the connection go
-# to the manager, because staff cannot fix them.
+# Which staff roles hear about what. Connection problems go to managers,
+# because the floor staff cannot fix them.
 AUDIENCE = {
     STAFF: ("staff",),
     MANAGER: ("manager",),
@@ -34,6 +31,12 @@ AUDIENCE = {
     SILENCE: ("manager",),
     ACCOUNT: ("manager",),
 }
+
+# How long a push service should keep trying to deliver: a 2-minute alert that
+# arrives an hour late is noise, a disconnect notice is not.
+TTL_SECONDS = {STAFF: 600, MANAGER: 1800, SUMMARY: 3 * 3600, SILENCE: 6 * 3600, ACCOUNT: 24 * 3600}
+
+CHANNEL_NAME = {"whatsapp": "WhatsApp", "instagram": "Instagram"}
 
 
 def mask_number(number: str | None, show_full: bool = False) -> str:
@@ -52,7 +55,7 @@ def customer_label(
     phone: str | None = None,
     show_full_number: bool = False,
 ) -> str:
-    """How a customer is named in an alert or on the dashboard."""
+    """How a customer is named in an alert or in the app."""
     name = saved_name or profile_name
     if channel == "instagram":
         if name:
@@ -98,58 +101,30 @@ class AlertSender(Protocol):
     name: str
 
     def send(self, batch: AlertBatch) -> int:
-        """Deliver the batch to its audience. Returns how many recipients got it;
-        raises if none could be reached so the caller retries next tick."""
-
-
-CHANNEL_ICON = {"whatsapp": "WhatsApp", "instagram": "Instagram"}
+        """Deliver the batch to its audience. Returns how many devices got it;
+        raises if none could be reached, so the caller retries next tick."""
 
 
 def render_text(batch: AlertBatch) -> str:
-    """Telegram HTML. Everything that came from a customer is escaped."""
-    out = [f"<b>{html.escape(batch.title)}</b>"]
-    for line in batch.lines:
-        out.append(html.escape(line))
+    """Plain text: the notification body and the dry-run log line."""
+    out = list(batch.lines)
     for item in batch.items:
-        out.append(
-            f"• {CHANNEL_ICON.get(item.channel, item.channel)}: {html.escape(item.label)} — "
-            f"{human_duration(item.waited_seconds)}"
-        )
-    if batch.link:
-        out.append(f'<a href="{html.escape(batch.link, quote=True)}">Open the dashboard</a>')
+        out.append(f"{CHANNEL_NAME.get(item.channel, item.channel)}: {item.label} — {human_duration(item.waited_seconds)}")
     return "\n".join(out)
 
 
-@dataclass
-class TelegramSender:
-    token: str
-    chats: dict[str, tuple[str, ...]]  # audience -> chat ids
-    name: str = "telegram"
-    client: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=10))
-
-    def send(self, batch: AlertBatch) -> int:
-        chat_ids = [c for audience in AUDIENCE[batch.kind] for c in self.chats.get(audience, ())]
-        chat_ids = list(dict.fromkeys(chat_ids))  # one copy each, order kept
-        if not chat_ids:
-            raise RuntimeError(f"no Telegram chat configured for {batch.kind} alerts")
-        text = render_text(batch)
-        delivered = 0
-        errors = []
-        for chat_id in chat_ids:
-            r = self.client.post(
-                f"https://api.telegram.org/bot{self.token}/sendMessage",
-                json={"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
-            )
-            if r.status_code == 200 and r.json().get("ok"):
-                delivered += 1
-            else:
-                # The token is in the URL, so never log the request; the description is safe.
-                errors.append(f"chat {chat_id}: HTTP {r.status_code} {r.json().get('description', '') if r.content else ''}")
-        if errors:
-            log.warning("telegram delivery problems: %s", "; ".join(errors))
-        if delivered == 0:
-            raise RuntimeError("telegram: no chat received the alert")
-        return delivered
+def notification(batch: AlertBatch) -> dict:
+    """The JSON the service worker turns into a notification."""
+    single = batch.items[0].conversation_id if len(batch.items) == 1 else None
+    return {
+        "title": batch.title,
+        "body": render_text(batch),
+        # One notification per kind, replaced by the next, so a phone shows the
+        # current state rather than a pile of stale ones.
+        "tag": f"chatwatch-{batch.kind}",
+        "url": f"/?c={single}" if single else "/",
+        "kind": batch.kind,
+    }
 
 
 @dataclass
@@ -162,19 +137,8 @@ class LogSender:
 
     def send(self, batch: AlertBatch) -> int:
         self.sent.append(batch)
-        log.info("ALERT (dry run) [%s] %s", batch.kind, render_text(batch).replace("\n", " | "))
+        log.info("ALERT (dry run) [%s] %s | %s", batch.kind, batch.title, render_text(batch).replace("\n", " | "))
         return 1
-
-
-def make_sender(settings) -> AlertSender:
-    if settings.alerts_enabled:
-        if not settings.telegram_bot_token:
-            raise ValueError("ALERTS_ENABLED is on but TELEGRAM_BOT_TOKEN is empty")
-        return TelegramSender(
-            token=settings.telegram_bot_token,
-            chats={"staff": settings.telegram_staff_chat_ids, "manager": settings.telegram_manager_chat_ids},
-        )
-    return LogSender()
 
 
 def format_window(start: datetime | None, end: datetime, tz) -> str:
