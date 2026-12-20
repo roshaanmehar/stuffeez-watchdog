@@ -29,7 +29,44 @@
 <script src="/app-config.js"></script>
 <script src="/static/app.js?v={{v}}" defer></script>
 </head>
-<body>
+<body data-shell="none">
+<!-- Screens outside the app shell, as serp's (auth) layout: loading, the
+     sign-in door, and the notice a person sees before a manager approves them. -->
+<section id="loading" class="screen notice" aria-live="polite"></section>
+
+<section id="signin" class="screen door" hidden>
+  <div class="inner">
+    <div class="brand">
+      <div>
+        <h1><img src="/static/brand/stuffeez-wordmark.png" alt="Stuffeez" width="202" height="64"></h1>
+        <p>Customer chats. Staff only.</p>
+      </div>
+    </div>
+    <div id="signin-form"></div>
+    <div class="foot"><p>Use your Stuffeez account. A manager approves anybody new.</p></div>
+  </div>
+</section>
+
+<section id="pending" class="screen notice" hidden>
+  <span class="tile" aria-hidden="true" id="pending-icon"></span>
+  <div style="max-width:65ch">
+    <h1>Waiting for approval</h1>
+    <div class="text">
+      <p>This account is not on the chats staff list yet.</p>
+      <p>A manager approves anybody new in Team. Add your name so they know who you are.</p>
+    </div>
+  </div>
+  <div class="field">
+    <label for="pending-name">Your name</label>
+    <input class="input" id="pending-name" autocomplete="name" maxlength="80">
+  </div>
+  <div class="actions">
+    <button class="btn action" id="pending-save">Save name</button>
+    <button class="btn ghost" id="pending-signout">Sign out</button>
+  </div>
+  <p class="footnote">Clerk knows you as <span class="mono" id="pending-id"></span>. A manager may ask for it.</p>
+</section>
+
 <header class="topbar">
   <h1 id="title">Chats</h1>
   <div class="tools" id="tools" hidden>
@@ -40,25 +77,6 @@
 </header>
 
 <main>
-  <section id="loading" class="screen centre" aria-live="polite"></section>
-
-  <section id="signin" class="screen centre" hidden>
-    <img class="logo" src="/static/brand/stuffeez-wordmark.png" alt="Stuffeez">
-    <div id="clerk-signin"></div>
-  </section>
-
-  <section id="pending" class="screen" hidden>
-    <img class="logo" src="/static/brand/stuffeez-wordmark.png" alt="Stuffeez">
-    <h2>Waiting for approval</h2>
-    <p class="muted" style="margin:0">A manager approves this account in Team. Add your name so they know who you are.</p>
-    <div class="field">
-      <label for="pending-name">Your name</label>
-      <input class="input" id="pending-name" autocomplete="name" maxlength="80">
-    </div>
-    <div class="row"><button class="btn" id="pending-save">Save name</button></div>
-    <p class="meta muted" style="margin:0">Account <span class="mono" id="pending-id"></span></p>
-  </section>
-
   <section id="waiting" class="screen" hidden>
     <div id="banners" class="list"></div>
     <div id="nudge" class="card" hidden>

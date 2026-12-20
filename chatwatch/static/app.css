@@ -219,3 +219,49 @@ th.num, td.num { text-align: right; }
 [data-mode="dark"] .modeswitch .knob { transform: translateX(16px); }
 .modeswitch svg { width: 12px; height: 12px; }
 .centre { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 24px; }
+
+/* -- screens without the shell: sign-in and the notice pages ------------------------------
+   serp/src/app/(auth)/layout.tsx has no shell; these copy (auth)/sign-in/page.tsx,
+   (auth)/sign-in/email-form.tsx and components/app/notice-page.tsx. */
+body[data-shell="none"] .topbar, body[data-shell="none"] main, body[data-shell="none"] .tabbar { display: none !important; }
+.door { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--color-n50); padding: 40px 16px; }
+.door .inner { width: 100%; max-width: 24rem; display: flex; flex-direction: column; gap: 24px; }
+.door .brand { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.door .brand h1 { margin: 0; line-height: 0; }
+.door .brand img { height: 64px; width: auto; display: inline-block; }
+.door .brand p { margin: 2px 0 0; font-size: 14px; line-height: 1.4286; color: var(--color-n500); }
+.door form { display: flex; flex-direction: column; gap: 16px; }
+.door .foot { display: flex; flex-direction: column; align-items: center; gap: 8px; border-top: 1px solid var(--color-n200); padding-top: 20px; }
+.door .foot p { margin: 0; text-align: center; font-size: 12px; line-height: 1.3333; color: var(--color-n500); }
+.door .note { margin: 0; text-align: center; font-size: 12px; line-height: 1.3333; color: var(--color-n500); }
+.linkbtn { min-height: 44px; border: 0; background: none; font-size: 14px; font-weight: 500; color: var(--color-n600); cursor: pointer; }
+.linkbtn:hover { color: var(--color-n900); }
+.btn.solid { background: var(--color-n900); border-color: var(--color-n900); color: var(--color-n0); }
+.btn.solid:hover { background: var(--color-n800); border-color: var(--color-n800); }
+.btn.solid:active { background: var(--color-n700); }
+.btn.lg { height: 56px; padding: 0 24px; font-size: 18px; }
+.btn .spinner { width: 18px; height: 18px; color: currentColor; }
+.field .hint { margin: 0; font-size: 14px; color: var(--color-n500); }
+.inputwrap { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid var(--color-n300);
+  border-radius: var(--radius-control); background: var(--color-n0); transition: border-color 150ms var(--ease-out); }
+.inputwrap:hover { border-color: var(--color-n400); }
+.inputwrap:focus-within { border-color: var(--color-mark); }
+.inputwrap input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--color-n900); font-size: max(16px, 1em); }
+.inputwrap .suffix { margin-right: -4px; width: 32px; height: 32px; flex: none; display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: var(--radius-control); background: none; color: var(--color-n500); cursor: pointer; }
+.inputwrap .suffix:hover { background: var(--color-n100); color: var(--color-n900); }
+.banner.rail { position: relative; }
+.banner.rail::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 3px; background: currentColor; border-radius: var(--radius-surface) 0 0 var(--radius-surface); }
+.banner > svg.solar { margin-top: 1px; }
+.notice { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 64px 24px;
+  text-align: center; background: var(--color-n50); color: var(--color-n900); }
+.notice .tile { width: 56px; height: 56px; display: grid; place-items: center; border-radius: var(--radius-surface);
+  border: 1px solid var(--color-n200); background: var(--color-n0); color: var(--color-n500); }
+.notice .tile svg { width: 24px; height: 24px; }
+.notice h1 { margin: 0; font-size: 25px; line-height: 1.28; font-weight: 600; }
+.notice .text { margin-top: 8px; font-size: 16px; color: var(--color-n600); }
+.notice .text p { margin: 0; } .notice .text p + p { margin-top: 8px; }
+.notice .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+.notice .footnote { margin: 0; max-width: 28rem; font-size: 14px; color: var(--color-n500); }
+.notice .footnote .mono { word-break: normal; white-space: nowrap; }
+.notice .field { width: 100%; max-width: 24rem; text-align: left; }

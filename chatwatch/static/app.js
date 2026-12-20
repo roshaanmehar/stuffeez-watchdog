@@ -26,6 +26,10 @@ const ICONS = {
   phone: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" d="M20.0011 19.254C19.6399 19.6343 19.1917 19.9122 18.6763 19.9631C17.0468 20.1239 13.0621 19.9462 8.81536 15.4752C4.81072 11.259 4.09304 7.64546 4.00289 5.96594C3.96765 5.30945 4.25823 4.71766 4.69185 4.26114L6.26145 2.60864C7.13596 1.68795 8.61028 1.8305 9.37326 2.90961L10.6342 4.6931C11.2507 5.56497 11.1841 6.75924 10.4775 7.50311L10.1907 7.80507C10.1907 7.80507 9.10812 8.94484 12.0631 12.0559C15.0181 15.167 16.1007 14.0272 16.1007 14.0272L16.5562 13.5477C17.1858 12.8848 18.1672 12.7486 18.9728 13.2123L20.8833 14.312C22.1102 15.0182 22.3806 16.7489 21.4217 17.7584L20.0011 19.254Z"/>',
   logout: G('<path d="M9.00195 7C9.01406 4.82497 9.11051 3.64706 9.87889 2.87868C10.7576 2 12.1718 2 15.0002 2L16.0002 2C18.8286 2 20.2429 2 21.1215 2.87868C22.0002 3.75736 22.0002 5.17157 22.0002 8L22.0002 16C22.0002 18.8284 22.0002 20.2426 21.1215 21.1213C20.2429 22 18.8286 22 16.0002 22H15.0002C12.1718 22 10.7576 22 9.87889 21.1213C9.11051 20.3529 9.01406 19.175 9.00195 17"/><path stroke-linejoin="round" d="M15 12L2 12M5.5 15L2 12L5.5 9"/>'),
   info: G('<circle cx="12" cy="12" r="10"/><path d="M12 17V11"/><path stroke-linejoin="round" d="M12 8H12.0001"/>'),
+  alert: G('<circle cx="12" cy="12" r="10"/><path d="M12 7V13"/><path stroke-linejoin="round" d="M12 16H12.0001"/>'),
+  eye: G('<path d="M12 4C7.81811 4 4.97196 6.49956 3.27489 8.70433C2.42496 9.80853 2 10.3606 2 12C2 13.6394 2.42496 14.1915 3.27489 15.2957C4.97196 17.5004 7.81811 20 12 20C16.1819 20 19.028 17.5004 20.7251 15.2957C21.575 14.1915 22 13.6394 22 12C22 10.3606 21.575 9.80853 20.7251 8.70433C19.028 6.49956 16.1819 4 12 4Z"/><path d="M15 12C15 13.6569 13.6569 15 12 15C10.3431 15 9 13.6569 9 12C9 10.3431 10.3431 9 12 9C13.6569 9 15 10.3431 15 12Z"/>'),
+  eyeOff: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" d="M2 7C2 7 2.94141 9.19661 5 11.1288C6.61629 12.6459 8.92126 14 12 14M22 7C22 7 21.0586 9.19661 19 11.1288C18.0872 11.9856 16.9547 12.7904 15.5872 13.3287C14.5334 13.7435 13.34 14 12 14M12 14V16.5M5 11.1288L3.5 12.6288M15.5872 13.3287L17 15.5M19 11.1288L20.5 12.6288M8.41281 13.3287L7 15.5"/>',
+  userX: G('<circle cx="12" cy="6" r="4"/><path stroke-linejoin="round" d="M15.666 16.6667L16.9995 18.0002M16.9995 18.0002L18.3327 19.3333M16.9995 18.0002L18.333 16.6667M16.9995 18.0002L15.6663 19.3333"/><path d="M21 18C21 20.2091 19.2091 22 17 22C15.8869 22 14.8799 21.5453 14.1548 20.8115C13.4408 20.089 13 19.096 13 18C13 15.8976 14.6221 14.174 16.683 14.0124C16.7876 14.0042 16.8933 14 17 14C19.2091 14 21 15.7909 21 18Z"/><path d="M16.683 14.0124C15.4431 13.3838 13.8093 13.0019 12.019 13.0019C8.14253 13.0019 5 14.7924 5 17.001C5 19.2096 8.14253 21 12.019 21C12.7637 21 13.4813 20.9339 14.1548 20.8115"/>'),
   sun: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><circle cx="12" cy="12" r="5"/><path d="M12 2V4"/><path d="M12 20V22"/><path d="M4 12L2 12"/><path d="M22 12L20 12"/><path d="M19.7773 4.22217L17.5553 6.25375"/><path d="M4.22266 4.22217L6.44467 6.25375"/><path d="M6.44531 17.5557L4.22309 19.7779"/><path d="M19.7773 19.7778L17.5553 17.5555"/></g>',
   moon: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 22C17.5228 22 22 17.5228 22 12C22 11.5373 21.3065 11.4608 21.0672 11.8568C19.9289 13.7406 17.8615 15 15.5 15C11.9101 15 9 12.0899 9 8.5C9 6.13845 10.2594 4.07105 12.1432 2.93276C12.5392 2.69347 12.4627 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"/>',
 };
@@ -45,8 +49,12 @@ let tab = "waiting";
 let days = 7;
 let timer = null;
 
+// Loading, sign-in and the approval notice have no shell, like serp's (auth) pages.
+const SHELL_LESS = new Set(["loading", "signin", "pending"]);
+
 function show(id) {
-  for (const s of document.querySelectorAll("main > .screen")) s.hidden = s.id !== id;
+  for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== id;
+  document.body.dataset.shell = SHELL_LESS.has(id) ? "none" : "app";
 }
 
 function toast(msg, tone = "") {
@@ -122,18 +130,177 @@ function script(src, attrs = {}) {
   });
 }
 
-// clerk-js 6 ships its screens as a separate bundle, @clerk/ui 1, which sets
-// window.__internal_ClerkUICtor and is handed to Clerk.load(): the same two
-// files, from the same Clerk instance, that the retail app's @clerk/react loads.
+// Headless clerk-js 6, from the Clerk instance's own frontend API: the retail
+// app draws its own sign-in form (serp/src/app/(auth)/sign-in/email-form.tsx)
+// rather than Clerk's, and so does this, so no Clerk UI bundle is loaded.
 async function loadClerk() {
-  const base = `https://${C.clerkFrontendApi}/npm`;
-  await Promise.all([
-    script(`${base}/@clerk/clerk-js@6/dist/clerk.browser.js`, { "data-clerk-publishable-key": C.clerkPublishableKey }),
-    script(`${base}/@clerk/ui@1/dist/ui.browser.js`),
-  ]);
-  await window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
+  await script(`https://${C.clerkFrontendApi}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, {
+    "data-clerk-publishable-key": C.clerkPublishableKey,
+  });
+  await window.Clerk.load();
   return window.Clerk;
 }
+
+// -- the sign-in form: serp's steps, copy and error sentences ----------------------------
+
+const signin = { step: "password", email: "", factor: "email_code", resource: null, error: null, notice: null };
+
+const SECOND_FACTOR_LABELS = {
+  email_code: { label: "Code from your email", hint: "Six digits, sent just now." },
+  phone_code: { label: "Code from the text message", hint: "Six digits, sent just now." },
+  totp: { label: "Code from your authenticator app", hint: "Six digits, it changes every 30 seconds." },
+  backup_code: { label: "One of your backup codes", hint: "Each one works once." },
+};
+
+// serp/src/app/(auth)/sign-in/flow.ts: Clerk wraps every refusal as
+// api_response_error; the real code is errors[0].code. The first three are
+// flattened on purpose, so the form never says which emails have accounts.
+function describeClerkError(e) {
+  const d = (e && e.errors && e.errors[0]) || e || {};
+  switch (d.code) {
+    case "form_identifier_not_found":
+    case "form_password_incorrect":
+    case "strategy_for_user_invalid":
+      return "That email and password do not match an account.";
+    case "form_param_format_invalid":
+    case "form_param_nil":
+      return "That does not look like an email address.";
+    case "too_many_requests":
+    case "rate_limit_exceeded":
+      return "Too many attempts. Wait a minute and try again.";
+    case "form_code_incorrect":
+    case "verification_failed":
+      return "That code is not right. Check the email and try again.";
+    case "verification_expired":
+      return "That code has expired. Ask for a new one.";
+    case "form_password_pwned":
+      return "That password appears in a list of leaked passwords. Pick another.";
+    case "form_password_length_too_short":
+      return "A password needs at least eight characters.";
+    case "session_exists":
+      return "You are already signed in on this browser.";
+    default:
+      return d.longMessage || d.message || "Sign-in was refused.";
+  }
+}
+
+function field(id, label, input, hint = "") {
+  return `<div class="field"><label for="${id}">${label}</label>${input}${hint ? `<p class="hint">${hint}</p>` : ""}</div>`;
+}
+
+function textInput(id, attrs) {
+  return `<div class="inputwrap"><input id="${id}" ${attrs}></div>`;
+}
+
+function passwordInput(id, attrs) {
+  return `<div class="inputwrap"><input id="${id}" type="password" ${attrs}>
+    <button type="button" class="suffix" tabindex="-1" data-reveal="${id}" aria-label="Show password" aria-pressed="false">${icon("eye", "s16")}</button></div>`;
+}
+
+const submitButton = (label) => `<button type="submit" class="btn solid lg block">${label}</button>`;
+const backLink = '<button type="button" class="linkbtn" data-signin-step="password">Back to signing in</button>';
+
+function renderSignIn() {
+  const s = signin;
+  const banners =
+    (s.error ? `<div class="banner bad rail" role="alert">${icon("alert")}<div class="text">${esc(s.error)}</div></div>` : "") +
+    (s.notice && !s.error ? `<div class="banner info rail">${icon("info")}<div class="text">${esc(s.notice)}</div></div>` : "");
+  const email = esc(s.email);
+  let body;
+  if (s.step === "second-factor") {
+    const { label, hint } = SECOND_FACTOR_LABELS[s.factor];
+    body = `${field("second-factor", label, textInput("second-factor", `inputmode="${s.factor === "backup_code" ? "text" : "numeric"}" autocomplete="one-time-code" required data-numeric`), hint)}
+      ${submitButton("Confirm and sign in")}
+      <p class="note">This browser has not signed in before, so there is one more step.</p>${backLink}`;
+  } else if (s.step === "forgot") {
+    body = `${field("reset-email", "Email", textInput("reset-email", `type="email" autocomplete="email" required value="${email}"`), "Where the code is sent.")}
+      ${submitButton("Email me a code")}${backLink}`;
+  } else if (s.step === "code") {
+    body = `${field("reset-code", "Code from the email", textInput("reset-code", 'inputmode="numeric" autocomplete="one-time-code" required data-numeric'))}
+      ${submitButton("Check the code")}${backLink}`;
+  } else if (s.step === "new-password") {
+    body = `${field("new-password", "New password", passwordInput("new-password", 'autocomplete="new-password" required minlength="8"'), "At least eight characters.")}
+      ${submitButton("Set it and sign in")}${backLink}`;
+  } else {
+    body = `${field("email", "Email", textInput("email", `type="email" autocomplete="email" required value="${email}"`))}
+      ${field("password", "Password", passwordInput("password", 'autocomplete="current-password" required'))}
+      ${submitButton("Sign in")}
+      <button type="button" class="linkbtn" data-signin-step="forgot">Forgot your password?</button>`;
+  }
+  $("#signin-form").innerHTML = `<form data-signin="${s.step}" novalidate>${banners}${body}</form>`;
+  const first = $("#signin-form input");
+  if (first && !(s.step === "password" && s.email)) first.focus();
+  else if (first) $("#password").focus();
+}
+
+async function afterAttempt(res) {
+  signin.resource = res;
+  if (res.status === "complete") {
+    await clerk.setActive({ session: res.createdSessionId });
+    signin.step = "password";
+    signin.error = signin.notice = null;
+    return route();
+  }
+  if (res.status === "needs_new_password") {
+    signin.step = "new-password";
+    return renderSignIn();
+  }
+  if (res.status === "needs_second_factor") {
+    const factors = res.supportedSecondFactors || [];
+    const chosen = ["totp", "email_code", "phone_code", "backup_code"].find((k) => factors.some((f) => f.strategy === k));
+    if (!chosen) throw new Error("This account needs a second step this page cannot do. Sign in to the retail app once, then try again.");
+    signin.factor = chosen;
+    const f = factors.find((x) => x.strategy === chosen);
+    if (chosen === "email_code") {
+      await res.prepareSecondFactor({ strategy: "email_code", emailAddressId: f.emailAddressId });
+      signin.notice = `A six-digit code is on its way to ${signin.email.trim()}.`;
+    } else if (chosen === "phone_code") {
+      await res.prepareSecondFactor({ strategy: "phone_code", phoneNumberId: f.phoneNumberId });
+      signin.notice = "A six-digit code has been texted to you.";
+    }
+    signin.step = "second-factor";
+    return renderSignIn();
+  }
+  throw new Error("Sign-in was refused.");
+}
+
+async function submitSignIn(form) {
+  const s = signin;
+  const button = $("button[type=submit]", form);
+  button.disabled = true;
+  button.insertAdjacentHTML("afterbegin", SPINNER);
+  s.error = null;
+  try {
+    if (s.step === "password") {
+      s.email = $("#email").value;
+      await afterAttempt(await clerk.client.signIn.create({ identifier: s.email.trim(), password: $("#password").value }));
+    } else if (s.step === "second-factor") {
+      await afterAttempt(await s.resource.attemptSecondFactor({ strategy: s.factor, code: $("#second-factor").value.trim() }));
+    } else if (s.step === "forgot") {
+      s.email = $("#reset-email").value;
+      s.resource = await clerk.client.signIn.create({ strategy: "reset_password_email_code", identifier: s.email.trim() });
+      s.notice = `A six-digit code is on its way to ${s.email.trim()}.`;
+      s.step = "code";
+      renderSignIn();
+    } else if (s.step === "code") {
+      await afterAttempt(await s.resource.attemptFirstFactor({ strategy: "reset_password_email_code", code: $("#reset-code").value.trim() }));
+    } else if (s.step === "new-password") {
+      await afterAttempt(await s.resource.resetPassword({ password: $("#new-password").value, signOutOfOtherSessions: true }));
+    }
+  } catch (e) {
+    const code = (e && e.errors && e.errors[0] && e.errors[0].code) || "";
+    if (code === "session_exists" || code.includes("already_signed_in")) return location.reload();
+    s.error = e && e.errors ? describeClerkError(e) : e.message || "Sign-in was refused.";
+    renderSignIn();
+  }
+}
+
+document.addEventListener("submit", (ev) => {
+  const form = ev.target.closest("form[data-signin]");
+  if (!form) return;
+  ev.preventDefault();
+  submitSignIn(form);
+});
 
 async function api(path, opts = {}) {
   const token = await clerk.session.getToken();
@@ -151,7 +318,7 @@ async function route() {
     $("#tabs").hidden = true;
     $("#tools").hidden = true;
     show("signin");
-    clerk.mountSignIn($("#clerk-signin"), { forceRedirectUrl: location.origin + "/" });
+    renderSignIn();
     return;
   }
   me = await api("/api/me");
@@ -440,7 +607,21 @@ document.addEventListener("click", async (ev) => {
       me = await api("/api/me", { method: "POST", body: JSON.stringify({ display_name: $("#pending-name").value }) });
       return toast("Name saved", "good");
     }
-    if (t.id === "signout") { await pushOff().catch(() => {}); await clerk.signOut(); return location.reload(); }
+    if (t.id === "signout" || t.id === "pending-signout") { await pushOff().catch(() => {}); await clerk.signOut(); return location.reload(); }
+    if (t.dataset.signinStep) {
+      signin.step = t.dataset.signinStep;
+      signin.error = signin.notice = null;
+      return renderSignIn();
+    }
+    if (t.dataset.reveal) {
+      const input = document.getElementById(t.dataset.reveal);
+      const shown = input.type === "password";
+      input.type = shown ? "text" : "password";
+      t.setAttribute("aria-pressed", String(shown));
+      t.setAttribute("aria-label", shown ? "Hide password" : "Show password");
+      t.innerHTML = icon(shown ? "eyeOff" : "eye", "s16");
+      return;
+    }
   } catch (e) {
     toast(e.message, "bad");
   }
@@ -460,15 +641,15 @@ document.addEventListener("visibilitychange", () => {
     $("#loading").innerHTML = '<p class="muted">The server has no CLERK_PUBLISHABLE_KEY yet. Set it in Vercel.</p>';
     return;
   }
+  $("#pending-icon").innerHTML = icon("userX");
   try {
     clerk = await loadClerk();
-    clerk.addListener(({ user }) => {
-      if (user && !me) route();
-    });
     await route();
   } catch (e) {
-    $("#loading").innerHTML = `<div class="empty"><div class="tile">${icon("info")}</div><div class="title">Chats did not open</div>
-      <div class="line">${esc(e.message)}</div><button class="btn" onclick="location.reload()">Try again</button></div>`;
+    // serp's error state: the notice layout, the whole sentence, one way out.
+    $("#loading").innerHTML = `<span class="tile" aria-hidden="true">${icon("alert")}</span>
+      <div style="max-width:65ch"><h1>Chats did not open</h1><div class="text"><p>${esc(e.message)}</p></div></div>
+      <div class="actions"><button class="btn" onclick="location.reload()">Try again</button></div>`;
     show("loading");
   }
 })();
