@@ -48,24 +48,31 @@ function clock(iso, withDay = false) {
 
 // -- sign-in --------------------------------------------------------------------
 
-function loadClerk() {
+function script(src, attrs = {}) {
   return new Promise((resolve, reject) => {
     const s = document.createElement("script");
     s.async = true;
     s.crossOrigin = "anonymous";
-    s.setAttribute("data-clerk-publishable-key", C.clerkPublishableKey);
-    s.src = `https://${C.clerkFrontendApi}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`;
-    s.onload = async () => {
-      try {
-        await window.Clerk.load();
-        resolve(window.Clerk);
-      } catch (e) {
-        reject(e);
-      }
-    };
+    for (const [k, v] of Object.entries(attrs)) s.setAttribute(k, v);
+    s.src = src;
+    s.onload = resolve;
     s.onerror = () => reject(new Error("Could not load the sign-in service. Check the connection."));
     document.head.appendChild(s);
   });
+}
+
+// clerk-js 6 ships its screens (the sign-in form) as a separate bundle,
+// @clerk/ui 1, which sets window.__internal_ClerkUICtor and is handed to
+// Clerk.load(). Both come from the Clerk instance's own frontend API, the
+// same versions the retail app's @clerk/react loads.
+async function loadClerk() {
+  const base = `https://${C.clerkFrontendApi}/npm`;
+  await Promise.all([
+    script(`${base}/@clerk/clerk-js@6/dist/clerk.browser.js`, { "data-clerk-publishable-key": C.clerkPublishableKey }),
+    script(`${base}/@clerk/ui@1/dist/ui.browser.js`),
+  ]);
+  await window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
+  return window.Clerk;
 }
 
 async function api(path, opts = {}) {
