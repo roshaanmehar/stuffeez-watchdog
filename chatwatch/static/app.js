@@ -402,6 +402,10 @@ function renderWaiting(d) {
     if (Date.now() - new Date(e.received_at) > 7 * 864e5) continue;
     banners.push(banner("bad", "WhatsApp disconnected", `Missed chats are not being detected since ${clock(e.received_at, true)}. Reconnect the number in YCloud.`));
   }
+  if (d.health.setup_missing && d.health.setup_missing.length) {
+    banners.push(banner("bad", "Server setup is incomplete",
+      `Set ${d.health.setup_missing.map((n) => `<span class="mono">${esc(n)}</span>`).join(", ")} in Vercel's environment variables, then redeploy.`));
+  }
   if (!d.health.tick || Date.now() - new Date(d.health.tick) > 180e3) {
     banners.push(banner("bad", "Alerts have stopped", "The alert clock has not run for over 3 minutes, so nobody is being alerted."));
   }

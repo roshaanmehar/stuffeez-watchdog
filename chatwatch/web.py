@@ -157,6 +157,27 @@ def cron_tick(authorization: Annotated[str | None, Header()] = None):
     return result
 
 
+def setup_missing(s: Settings) -> list[str]:
+    """Names (never values) of settings the deployment still needs. A variable
+    lost while editing Vercel's environment shows up here instead of as a
+    feature that quietly does nothing."""
+    required = {
+        "CRON_SECRET": s.cron_secret,
+        "CLERK_PUBLISHABLE_KEY": s.clerk_publishable_key,
+        "CLERK_AUTHORIZED_PARTIES": s.clerk_authorized_parties,
+        "VAPID_PUBLIC_KEY": s.vapid_public_key,
+        "VAPID_PRIVATE_KEY": s.vapid_private_key,
+        "WA_BUSINESS_NUMBERS": s.wa_business_numbers,
+        "PUBLIC_BASE_URL": s.public_base_url,
+    }
+    if s.wa_provider in ("ycloud", "meta"):
+        required["WA_SIGNING_SECRET"] = s.wa_signing_secret
+    missing = [name for name, value in required.items() if not value]
+    if not s.alerts_enabled:
+        missing.append("ALERTS_ENABLED=true")
+    return missing
+
+
 @app.get("/healthz")
 def healthz():
     try:
@@ -166,7 +187,13 @@ def healthz():
         return JSONResponse({"database": "unavailable"}, status_code=503)
     beat = h["worker_beat"]
     ago = None if beat is None else int((store.utcnow() - beat).total_seconds())
-    body = {"database": "ok", "tick_seconds_ago": ago, "pending": h["pending"], "failed": h["failed"]}
+    body = {
+        "database": "ok",
+        "tick_seconds_ago": ago,
+        "pending": h["pending"],
+        "failed": h["failed"],
+        "setup_missing": setup_missing(SETTINGS),
+    }
     return JSONResponse(body, status_code=200 if ago is not None and ago < 180 else 503)
 
 
@@ -268,6 +295,8 @@ def summary(person: Annotated[dict, Depends(active_staff)], days: int = 7):
             "history_progress": health["history_progress"],
             "history_messages": health["history_messages"],
             "urgent_events": [{"kind": e["kind"], "received_at": e["received_at"]} for e in health["urgent_events"]],
+            # Only managers can act on it, so only they are shown it.
+            "setup_missing": setup_missing(s) if person["role"] == "manager" else [],
         },
     }
 
