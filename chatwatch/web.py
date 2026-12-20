@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import secrets
@@ -21,7 +22,7 @@ from typing import Annotated, Any
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import metrics, security, store, team
@@ -346,9 +347,21 @@ def app_config():
     return Response("window.CHATWATCH = " + json.dumps(config) + ";\n", media_type="text/javascript", headers=NO_CACHE)
 
 
+def _asset_version() -> str:
+    """A hash of the app's script and styles: a new deploy changes the URLs,
+    so phones fetch the new files instead of a cached old one."""
+    h = hashlib.sha256()
+    for name in ("app.js", "app.css"):
+        h.update((STATIC / name).read_bytes())
+    return h.hexdigest()[:10]
+
+
+INDEX_HTML = (STATIC / "index.html").read_text(encoding="utf-8").replace("{{v}}", _asset_version())
+
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html", headers=NO_CACHE)
+    return HTMLResponse(INDEX_HTML, headers=NO_CACHE)
 
 
 @app.get("/sw.js")
