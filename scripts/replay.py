@@ -163,7 +163,7 @@ def main() -> None:
     load_env()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="+", help="fixture files, or: scenario waiting|answered")
-    p.add_argument("--url", default=os.environ.get("REPLAY_URL", "http://localhost:8000"))
+    p.add_argument("--url", default=os.environ.get("REPLAY_URL", "http://127.0.0.1:8000"))
     p.add_argument("--channel", choices=("whatsapp", "instagram"))
     p.add_argument("--now", action="store_true", help="shift fixture timestamps so the newest is now")
     p.add_argument("--customer", default=None, help="customer number (WhatsApp) or IGSID (Instagram)")

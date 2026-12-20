@@ -105,7 +105,7 @@ class Settings:
         if provider not in WA_PROVIDERS:
             raise ValueError(f"WA_PROVIDER must be one of {WA_PROVIDERS}, got {provider!r}")
         s = cls(
-            database_url=_get("DATABASE_URL", "postgresql://chatwatch:chatwatch@localhost:5432/chatwatch"),
+            database_url=_get("DATABASE_URL", "postgresql://chatwatch:chatwatch@127.0.0.1:5434/chatwatch"),
             wa_provider=provider,
             wa_signing_secret=_get("WA_SIGNING_SECRET"),
             wa_webhook_token=_get("WA_WEBHOOK_TOKEN"),
