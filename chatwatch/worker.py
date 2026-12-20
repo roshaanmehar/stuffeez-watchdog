@@ -1,12 +1,14 @@
-"""python -m chatwatch.worker — drains the raw-event queue and runs the clock.
+"""The clock: what runs every minute.
 
-One loop, one process:
+On Vercel, Vercel Cron calls /api/cron/tick once a minute, which runs
+``tick()``. Locally, ``python -m chatwatch.worker`` runs the same ``tick()`` in a
+loop. Each tick:
 
-* every pass: process pending webhooks (normalise, store, rebuild waits);
-* every SLA_TICK_SECONDS: staff/manager alerts, the opening summary, the
-  silence alarm, urgent account events (all inside one advisory lock, so a
-  second worker started by mistake cannot double-send);
-* every 6 hours: the retention sweep;
+* retries any webhook whose processing failed on arrival;
+* sends staff/manager alerts, the opening summary, the silence alarm and urgent
+  account events (all inside one advisory lock, so two overlapping ticks
+  cannot double-send);
+* every 6 hours, the retention sweep;
 * with an Instagram token: token upkeep, username lookups, and the optional
   Conversations API poll.
 """
@@ -33,10 +35,10 @@ from .alerts import (
     AlertSender,
     format_window,
     human_duration,
-    make_sender,
 )
-from .config import Settings
-from .db import connect, migrate
+from .config import Settings, load_dotenv
+from .db import connect
+from .push import make_sender
 
 log = logging.getLogger("chatwatch.worker")
 
@@ -216,78 +218,76 @@ def _account_line(e) -> str:
 
 def heartbeat(conn: psycopg.Connection) -> None:
     conn.execute(
-        "insert into worker_heartbeat (name, beat_at) values ('worker', now())"
+        "insert into worker_heartbeat (name, beat_at) values ('tick', now())"
         " on conflict (name) do update set beat_at = now()"
     )
 
 
-class Worker:
-    def __init__(self, settings: Settings, sender: AlertSender):
-        self.settings = settings
-        self.sender = sender
-        self.running = True
-        self.http = httpx.Client(timeout=15)
-        self.next_sla = 0.0
-        self.next_purge = 0.0
-        self.next_ig = 0.0
-        self.next_ig_poll = 0.0
+def _due(conn: psycopg.Connection, key: str, every: timedelta, now: datetime) -> bool:
+    """True (and remembered) when ``every`` has passed since the last time."""
+    last = store.kv_get(conn, key)
+    if last and now - datetime.fromisoformat(last) < every:
+        return False
+    store.kv_set(conn, key, now.isoformat())
+    return True
 
-    def stop(self, *_):
-        log.info("stopping")
-        self.running = False
 
-    def step(self, conn: psycopg.Connection) -> int:
-        processed = 0
-        while processed < 200 and store.process_next(conn, self.settings):
-            processed += 1
-        mono = time.monotonic()
-        now = store.utcnow()
-        if mono >= self.next_sla:
-            sla_tick(conn, self.settings, self.sender, now)
-            self.next_sla = mono + self.settings.sla_tick_seconds
-        if mono >= self.next_purge:
-            store.purge(conn, self.settings, now)
-            self.next_purge = mono + PURGE_EVERY
-        if self.settings.ig_access_token and mono >= self.next_ig:
-            try:
-                instagram_api.refresh_token_if_due(conn, self.settings, now, self.http)
-                instagram_api.lookup_usernames(conn, self.settings, self.http)
-            except httpx.HTTPError as exc:
-                log.warning("instagram API unreachable: %s", exc)
-            self.next_ig = mono + 60
-        if self.settings.ig_poll_seconds > 0 and mono >= self.next_ig_poll:
-            try:
-                instagram_api.poll_conversations(conn, self.settings, now, self.http)
-            except httpx.HTTPError as exc:
-                log.warning("instagram poll unreachable: %s", exc)
-            self.next_ig_poll = mono + self.settings.ig_poll_seconds
-        heartbeat(conn)
-        return processed
-
-    def run(self) -> None:
-        signal.signal(signal.SIGTERM, self.stop)
-        signal.signal(signal.SIGINT, self.stop)
-        conn = None
-        while self.running:
-            try:
-                if conn is None or conn.closed:
-                    conn = connect(self.settings.database_url)
-                if self.step(conn) == 0:
-                    time.sleep(1)
-            except psycopg.OperationalError as exc:
-                log.error("database unavailable, retrying in 5s: %s", exc)
-                conn = None
-                time.sleep(5)
+def tick(
+    conn: psycopg.Connection,
+    settings: Settings,
+    now: datetime | None = None,
+    sender: AlertSender | None = None,
+    http: httpx.Client | None = None,
+    budget_seconds: float = 20.0,
+) -> dict:
+    """One minute's work. Returns what it did, for the cron response and the log."""
+    now = now or store.utcnow()
+    started = time.monotonic()
+    retried = 0
+    while time.monotonic() - started < budget_seconds and store.process_next(conn, settings):
+        retried += 1
+    sent = sla_tick(conn, settings, sender or make_sender(settings, conn), now)
+    purged = store.purge(conn, settings, now) if _due(conn, "last_purge_at", timedelta(hours=6), now) else {}
+    if settings.ig_access_token and http is not None:
+        try:
+            instagram_api.refresh_token_if_due(conn, settings, now, http)
+            instagram_api.lookup_usernames(conn, settings, http)
+            if settings.ig_poll_seconds > 0 and _due(conn, "last_ig_poll_at", timedelta(seconds=settings.ig_poll_seconds), now):
+                instagram_api.poll_conversations(conn, settings, now, http)
+        except httpx.HTTPError as exc:
+            log.warning("instagram API unreachable: %s", exc)
+    heartbeat(conn)
+    return {"retried": retried, "alerts": sent, "purged": {k: v for k, v in purged.items() if v}}
 
 
 def main() -> None:
+    """Local development: run tick() every SLA_TICK_SECONDS against DATABASE_URL."""
+    load_dotenv()
     settings = Settings.from_env()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO line prints URLs, which carry tokens
-    migrate(settings.database_url)
-    sender = make_sender(settings)
-    log.info("worker starting; alerts via %s; provider %s", sender.name, settings.wa_provider)
-    Worker(settings, sender).run()
+    running = True
+
+    def stop(*_):
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+    http = httpx.Client(timeout=15)
+    conn = None
+    log.info("local worker: a tick every %ss", settings.sla_tick_seconds)
+    while running:
+        try:
+            if conn is None or conn.closed:
+                conn = connect(settings.database_url)
+            result = tick(conn, settings, http=http)
+            if result["retried"] or result["alerts"]:
+                log.info("tick: %s", result)
+        except psycopg.OperationalError as exc:
+            log.error("database unavailable, retrying: %s", exc)
+            conn = None
+        time.sleep(settings.sla_tick_seconds)
 
 
 if __name__ == "__main__":
