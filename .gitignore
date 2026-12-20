@@ -8,3 +8,5 @@ __pycache__/
 /data/
 /exports/
 .playwright-mcp/
+.env.*
+!.env.example
