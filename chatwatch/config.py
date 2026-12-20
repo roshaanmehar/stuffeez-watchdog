@@ -17,7 +17,25 @@ WA_PROVIDERS = ("360dialog", "meta", "ycloud", "none")
 
 
 def _get(name: str, default: str = "") -> str:
-    return os.environ.get(name, default).strip()
+    # Values pasted from a .env file often keep their quotes.
+    return os.environ.get(name, default).strip().strip('"').strip("'").strip()
+
+
+def load_dotenv(path: str = ".env") -> None:
+    """Local runs only: read KEY=value lines into the environment (never overriding).
+    On Vercel the environment is set in the project settings. The test suite
+    sets CHATWATCH_NO_DOTENV so a developer's real .env never reaches a test."""
+    if os.environ.get("CHATWATCH_NO_DOTENV"):
+        return
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip())
+    except FileNotFoundError:
+        pass
 
 
 def _int(name: str, default: int) -> int:
@@ -79,17 +97,21 @@ class Settings:
     silence_alert_hours: float
     sla_tick_seconds: int
 
-    # Alerts
-    alerts_enabled: bool
-    telegram_bot_token: str
-    telegram_staff_chat_ids: tuple[str, ...]
-    telegram_manager_chat_ids: tuple[str, ...]
+    # Alerts: Web Push to the staff app
+    alerts_enabled: bool  # false = write alerts to the log instead (dry run)
+    vapid_public_key: str
+    vapid_private_key: str
+    vapid_subject: str  # mailto: address the push services can contact
     alert_show_full_number: bool
     public_base_url: str
 
-    # Dashboard
-    dashboard_user: str
-    dashboard_password: str
+    # Staff app sign-in: the retail system's Clerk instance
+    clerk_publishable_key: str
+    clerk_authorized_parties: tuple[str, ...]  # origins allowed to present tokens
+    manager_clerk_ids: tuple[str, ...]  # bootstrap managers; others are approved in the app
+
+    # Vercel Cron calls /api/cron/tick with "Authorization: Bearer <CRON_SECRET>"
+    cron_secret: str
 
     # Personal data
     store_message_text: bool
@@ -126,13 +148,15 @@ class Settings:
             silence_alert_hours=_float("SILENCE_ALERT_HOURS", 4),
             sla_tick_seconds=_int("SLA_TICK_SECONDS", 30),
             alerts_enabled=_bool("ALERTS_ENABLED", False),
-            telegram_bot_token=_get("TELEGRAM_BOT_TOKEN"),
-            telegram_staff_chat_ids=_list("TELEGRAM_STAFF_CHAT_IDS"),
-            telegram_manager_chat_ids=_list("TELEGRAM_MANAGER_CHAT_IDS"),
+            vapid_public_key=_get("VAPID_PUBLIC_KEY"),
+            vapid_private_key=_get("VAPID_PRIVATE_KEY"),
+            vapid_subject=_get("VAPID_SUBJECT", "mailto:roshaanalimeher@gmail.com"),
             alert_show_full_number=_bool("ALERT_SHOW_FULL_NUMBER", False),
             public_base_url=_get("PUBLIC_BASE_URL").rstrip("/"),
-            dashboard_user=_get("DASHBOARD_USER", "admin"),
-            dashboard_password=_get("DASHBOARD_PASSWORD"),
+            clerk_publishable_key=_get("CLERK_PUBLISHABLE_KEY"),
+            clerk_authorized_parties=tuple(p.rstrip("/") for p in _list("CLERK_AUTHORIZED_PARTIES")),
+            manager_clerk_ids=_list("MANAGER_CLERK_IDS"),
+            cron_secret=_get("CRON_SECRET"),
             store_message_text=_bool("STORE_MESSAGE_TEXT", True),
             message_text_retention_days=_int("MESSAGE_TEXT_RETENTION_DAYS", 180),
             raw_event_retention_days=_int("RAW_EVENT_RETENTION_DAYS", 30),

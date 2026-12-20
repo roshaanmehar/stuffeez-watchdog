@@ -1,8 +1,0 @@
-{$DOMAIN} {
-	encode gzip
-	# History webhooks can be several MB each.
-	request_body {
-		max_size 20MB
-	}
-	reverse_proxy web:8000
-}
