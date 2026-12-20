@@ -39,8 +39,15 @@ NON_WAITING_TYPES = frozenset(
         "ephemeral",
         "deleted",  # a customer unsending a message withdraws the question
         "seen",
+        "revoke",  # WhatsApp: a message deleted afterwards is not a new message
+        "edit",  # WhatsApp: an edit of an earlier message is not a new message
     }
 )
+
+# A wait closed from the dashboard ("handled elsewhere": a phone call, a voice
+# note the provider did not echo). It ends the wait like a reply, but the
+# metrics leave it out of response times because nobody measured a reply.
+DISMISSED = "dismissed"
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,7 @@ class Wait:
     inbound_count: int
     answered_at: datetime | None = None
     answer_message_id: str | None = None
+    answer_type: str | None = None  # msg_type of the answering message; DISMISSED from the dashboard
 
     @property
     def is_open(self) -> bool:
@@ -103,6 +111,7 @@ def derive_waits(messages: Iterable[TimelineMessage]) -> list[Wait]:
                         inbound_count=count,
                         answered_at=m.sent_at,
                         answer_message_id=m.external_id,
+                        answer_type=m.msg_type,
                     )
                 )
                 started, count = None, 0
