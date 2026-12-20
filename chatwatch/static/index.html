@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f5132">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Chats">
+<title>Chat watchdog</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/app-config.js"></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">Chats waiting</div>
+  <nav id="tabs" hidden>
+    <button data-tab="waiting" class="on">Waiting</button>
+    <button data-tab="stats">Numbers</button>
+    <button data-tab="team" data-manager hidden>Team</button>
+    <button data-tab="settings">Me</button>
+  </nav>
+</header>
+
+<main>
+  <section id="loading" class="screen"><p class="muted">Loading…</p></section>
+
+  <section id="signin" class="screen" hidden>
+    <p class="muted">Sign in with your Stuffeez account.</p>
+    <div id="clerk-signin"></div>
+  </section>
+
+  <section id="pending" class="screen" hidden>
+    <h2>Almost there</h2>
+    <p>A manager needs to approve this account before it can see chats.</p>
+    <label>Your name, so they know who you are
+      <input id="pending-name" autocomplete="name" maxlength="80">
+    </label>
+    <button id="pending-save" class="primary">Save</button>
+    <p class="muted small">Account id: <code id="pending-id"></code></p>
+    <button id="pending-signout" class="link">Sign out</button>
+  </section>
+
+  <section id="waiting" class="screen" hidden>
+    <div id="banner"></div>
+    <div id="push-nudge" class="nudge" hidden>
+      <span>Turn on alerts so this phone buzzes when a chat waits too long.</span>
+      <button id="nudge-on" class="primary">Turn on</button>
+    </div>
+    <div id="waiting-list" class="list"></div>
+    <details id="given-up" hidden><summary></summary><div class="list"></div></details>
+    <p class="muted small" id="updated"></p>
+  </section>
+
+  <section id="stats" class="screen" hidden>
+    <div class="range" id="range"></div>
+    <div id="stat-cards" class="cards"></div>
+    <h3>Per day</h3>
+    <div class="scroll"><table id="daily"></table></div>
+    <p class="muted small">Over = waited past the alert time (answered late, or still waiting past it) · Closed = came in while the shop was closed · Open = still unanswered.</p>
+    <h3>Before the watchdog (history import)</h3>
+    <div id="baseline"></div>
+    <h3>Health</h3>
+    <p class="muted small" id="health"></p>
+  </section>
+
+  <section id="team" class="screen" hidden>
+    <div id="team-list" class="list"></div>
+  </section>
+
+  <section id="settings" class="screen" hidden>
+    <h2 id="me-name"></h2>
+    <p class="muted" id="me-role"></p>
+    <div class="card">
+      <h3>Alerts on this phone</h3>
+      <p id="push-state" class="muted"></p>
+      <div class="row">
+        <button id="push-on" class="primary">Turn on</button>
+        <button id="push-test">Send a test</button>
+        <button id="push-off" class="link">Turn off</button>
+      </div>
+      <p id="ios-hint" class="muted small" hidden>On iPhone: tap Share → <b>Add to Home Screen</b>, open the app from the home screen, then turn alerts on. iOS 16.4 or later.</p>
+    </div>
+    <button id="signout" class="link">Sign out</button>
+  </section>
+</main>
+<div id="toast" hidden></div>
+</body>
+</html>
