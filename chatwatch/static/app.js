@@ -245,7 +245,10 @@ async function afterAttempt(res) {
     signin.step = "new-password";
     return renderSignIn();
   }
-  if (res.status === "needs_second_factor") {
+  // Two statuses, one mechanism (as serp's email-form.tsx): needs_second_factor
+  // is MFA on the account; needs_client_trust is Clerk's Device Trust, a browser
+  // that has never signed in before, which every new phone is. Both are a code.
+  if (res.status === "needs_second_factor" || res.status === "needs_client_trust") {
     const factors = res.supportedSecondFactors || [];
     const chosen = ["totp", "email_code", "phone_code", "backup_code"].find((k) => factors.some((f) => f.strategy === k));
     if (!chosen) throw new Error("This account needs a second step this page cannot do. Sign in to the retail app once, then try again.");
@@ -261,7 +264,7 @@ async function afterAttempt(res) {
     signin.step = "second-factor";
     return renderSignIn();
   }
-  throw new Error("Sign-in was refused.");
+  throw new Error(`Sign-in stopped at "${res.status}", which this screen does not handle yet.`);
 }
 
 async function submitSignIn(form) {
