@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="30">
+<title>Chat watchdog</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e2dd;
+          --late:#b4231a; --late-bg:#fbe9e7; --ok:#1f7a3a; --wa:#128c4a; --ig:#a1347a; --bar:#d9534f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141413; --card:#1e1e1c; --ink:#ecebe6; --muted:#9d9c95; --line:#33322f;
+            --late:#ff8a80; --late-bg:#3a1f1c; --ok:#7bd88f; --wa:#5fd38d; --ig:#e58ac4; --bar:#e57373; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:28px 0 10px; }
+  .muted { color:var(--muted); }
+  .small { font-size:13px; }
+  .bar-top { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:baseline; justify-content:space-between; }
+  .banner { background:var(--late-bg); color:var(--late); border-radius:10px; padding:10px 12px; margin:12px 0; font-weight:600; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .waiting { display:grid; gap:8px; }
+  .chat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px;
+          display:grid; grid-template-columns:1fr auto; gap:4px 12px; align-items:center; }
+  .chat.late { border-color:var(--late); background:var(--late-bg); }
+  .who { font-weight:600; }
+  .wait { font-variant-numeric:tabular-nums; font-weight:700; font-size:18px; text-align:right; }
+  .chat.late .wait { color:var(--late); }
+  .chan { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+  .chan.whatsapp { color:var(--wa); } .chan.instagram { color:var(--ig); }
+  .chip { display:inline-block; font-size:12px; border:1px solid var(--line); border-radius:99px; padding:0 8px; margin-right:4px; }
+  form.inline { display:inline; }
+  button { font:inherit; font-size:13px; border:1px solid var(--line); background:transparent; color:var(--muted);
+           border-radius:8px; padding:3px 10px; cursor:pointer; }
+  .big { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  td.num, th.num { text-align:right; }
+  .meter { height:6px; background:var(--line); border-radius:3px; min-width:50px; }
+  .meter > span { display:block; height:6px; background:var(--bar); border-radius:3px; }
+  .range a { margin-right:10px; color:var(--muted); } .range a.on { color:var(--ink); font-weight:700; }
+  .scroll { overflow-x:auto; }
+  details summary { cursor:pointer; color:var(--muted); margin:8px 0; }
+  .empty { padding:14px; text-align:center; color:var(--ok); background:var(--card); border:1px solid var(--line); border-radius:12px; }
+</style>
+</head>
+<body>
+<main>
+  {% set h = health %}
+  {% set th = settings.thresholds %}
+  <div class="bar-top">
+    <div>
+      <h1>Chat watchdog</h1>
+      <div class="muted small">Updated {{ now|local('%H:%M:%S') }} · refreshes every 30 s · alert at {{ th.staff_seconds|dur }}, escalate at {{ th.manager_seconds|dur }} of open time</div>
+    </div>
+    <div class="range small">
+      {% for d in (1, 7, 30, 90) %}<a href="?days={{ d }}" class="{{ 'on' if d == days }}">{{ d }} day{{ 's' if d > 1 }}</a>{% endfor %}
+    </div>
+  </div>
+
+  {% for e in h.urgent_events if (now - e.received_at).days < 7 %}
+    <div class="banner">{{ e.kind }} at {{ e.received_at|local }}{% if e.detail.disconnection_info %} ({{ e.detail.disconnection_info.reason }}){% endif %} — check the WhatsApp connection.</div>
+  {% endfor %}
+  {% if h.worker_beat is none or (now - h.worker_beat).total_seconds() > 120 %}
+    <div class="banner">The worker is not running: messages are being stored but nobody is being alerted.</div>
+  {% endif %}
+
+  <h2>Waiting now ({{ live|length }})</h2>
+  {% if live %}
+  <div class="waiting">
+    {% for w in live %}
+    <div class="chat {{ 'late' if w.breached }}">
+      <div>
+        <span class="chan {{ w.channel }}">{{ w.channel }}</span>
+        <div class="who">{{ w.label }}</div>
+        <div class="muted small">
+          since {{ w.waiting_since|local('%H:%M') }} · {{ w.unanswered }} message{{ 's' if w.unanswered != 1 }}
+          {% for a in w.alerted %}<span class="chip">{{ a }} alerted</span>{% endfor %}
+        </div>
+      </div>
+      <div>
+        <div class="wait">{{ w.business_waited|dur }}</div>
+        {% if w.wall_waited - w.business_waited > 60 %}<div class="muted small" style="text-align:right">{{ w.wall_waited|dur }} incl. closed</div>{% endif %}
+        <form class="inline" method="post" action="/conversations/{{ w.conversation_id }}/dismiss"
+              onsubmit="return confirm('Mark this chat as handled (e.g. answered by phone)?')">
+          <input type="hidden" name="token" value="{{ token_for(w.conversation_id) }}">
+          <button type="submit">Handled</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty">Nobody is waiting.</div>
+  {% endif %}
+  {% if given_up %}
+  <details>
+    <summary>{{ given_up|length }} older unanswered chat{{ 's' if given_up|length != 1 }} (over {{ settings.stale_after_hours }} h, or from the history import) — not paged</summary>
+    <div class="waiting">
+      {% for w in given_up[:50] %}
+      <div class="chat"><div><span class="chan {{ w.channel }}">{{ w.channel }}</span> <span class="who">{{ w.label }}</span>
+        <div class="muted small">{{ w.status }} · since {{ w.waiting_since|local }}</div></div>
+        <div><form class="inline" method="post" action="/conversations/{{ w.conversation_id }}/dismiss">
+          <input type="hidden" name="token" value="{{ token_for(w.conversation_id) }}"><button type="submit">Handled</button></form></div></div>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+
+  <h2>First response, last {{ days }} day{{ 's' if days > 1 }}</h2>
+  <div class="cards">
+    {% for key, name in (('all', 'All channels'), ('whatsapp', 'WhatsApp'), ('instagram', 'Instagram')) %}
+    {% set s = stats.get(key) %}
+    <div class="card">
+      <div class="muted small">{{ name }}</div>
+      {% if s and s.answered %}
+      <div class="big">{{ s.median_business|dur }} <span class="muted small">median</span></div>
+      <div>{{ s.p90_business|dur }} <span class="muted small">p90</span></div>
+      <div class="small muted">{{ s.answered }} answered · <b style="color:var(--late)">{{ s.breached_answered }}</b> over {{ th.staff_seconds|dur }} · {{ s.unanswered }} unanswered{% if s.dismissed %} · {{ s.dismissed }} marked handled{% endif %}</div>
+      <div class="small muted">{{ s.out_of_hours }} started while closed · wall-clock median {{ s.median_wall|dur }}</div>
+      {% else %}
+      <div class="muted">No chats yet.</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <h2>Per day</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Day</th><th>Channel</th><th class="num">Chats</th><th class="num">Over {{ th.staff_seconds|dur }}</th><th></th><th class="num">While closed</th><th class="num">Unanswered</th></tr>
+    {% for r in daily %}
+    <tr>
+      <td>{{ r.day.strftime('%a %d %b') }}</td>
+      <td><span class="chan {{ r.channel }}">{{ r.channel }}</span></td>
+      <td class="num">{{ r.waits }}</td>
+      <td class="num">{{ r.breached }}</td>
+      <td><div class="meter"><span style="width:{{ (100 * r.breached / r.waits)|round|int if r.waits else 0 }}%"></span></div></td>
+      <td class="num">{{ r.out_of_hours }}</td>
+      <td class="num">{{ r.unanswered }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">No live chats recorded yet.</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+
+  <h2>Baseline from the WhatsApp history import</h2>
+  {% set b = baseline.get('all') %}
+  {% if b %}
+  <div class="cards">
+    <div class="card"><div class="muted small">Median / p90 first response (open time)</div>
+      <div class="big">{{ b.median_business|dur }}</div><div>{{ b.p90_business|dur }} p90</div></div>
+    <div class="card"><div class="muted small">Chats in the import</div><div class="big">{{ b.waits }}</div>
+      <div class="small muted"><b style="color:var(--late)">{{ b.breached_answered }}</b> answered after {{ th.staff_seconds|dur }} · {{ b.unanswered }} never answered</div></div>
+    <div class="card"><div class="muted small">Started while closed</div><div class="big">{{ b.out_of_hours }}</div></div>
+  </div>
+  {% else %}
+  <p class="muted">No history imported{% if h.history_progress is not none %} yet ({{ h.history_progress }}% received){% endif %}.</p>
+  {% endif %}
+
+  <h2>Health</h2>
+  <p class="small muted">
+    Last WhatsApp event {{ h.last_whatsapp|local }} · last Instagram event {{ h.last_instagram|local }} ·
+    worker {{ 'beat ' ~ h.worker_beat|local('%H:%M:%S') if h.worker_beat else 'never seen' }} ·
+    queue {{ h.pending }} pending, {{ h.failed }} failed ·
+    history {{ h.history_messages }} messages{% if h.history_progress is not none %} ({{ h.history_progress }}%){% endif %} ·
+    provider {{ settings.wa_provider }} · hours “{{ settings.business_hours_spec }}” ({{ settings.business_tz }})
+  </p>
+</main>
+</body>
+</html>
