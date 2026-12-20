@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="30">
 <title>Chat watchdog</title>
+<link rel="icon" href="data:,">
 <style>
   :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e2dd;
           --late:#b4231a; --late-bg:#fbe9e7; --ok:#1f7a3a; --wa:#128c4a; --ig:#a1347a; --bar:#d9534f; }
@@ -41,8 +42,9 @@
   th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
   th { font-size:12px; color:var(--muted); font-weight:600; }
   td.num, th.num { text-align:right; }
-  .meter { height:6px; background:var(--line); border-radius:3px; min-width:50px; }
-  .meter > span { display:block; height:6px; background:var(--bar); border-radius:3px; }
+  .nowrap { white-space:nowrap; }
+  .meter { height:4px; background:var(--line); border-radius:2px; min-width:36px; margin-top:4px; }
+  .meter > span { display:block; height:4px; background:var(--bar); border-radius:2px; }
   .range a { margin-right:10px; color:var(--muted); } .range a.on { color:var(--ink); font-weight:700; }
   .scroll { overflow-x:auto; }
   details summary { cursor:pointer; color:var(--muted); margin:8px 0; }
@@ -118,7 +120,7 @@
     {% set s = stats.get(key) %}
     <div class="card">
       <div class="muted small">{{ name }}</div>
-      {% if s and s.answered %}
+      {% if s and s.waits %}
       <div class="big">{{ s.median_business|dur }} <span class="muted small">median</span></div>
       <div>{{ s.p90_business|dur }} <span class="muted small">p90</span></div>
       <div class="small muted">{{ s.answered }} answered · <b style="color:var(--late)">{{ s.breached_answered }}</b> over {{ th.staff_seconds|dur }} · {{ s.unanswered }} unanswered{% if s.dismissed %} · {{ s.dismissed }} marked handled{% endif %}</div>
@@ -133,26 +135,26 @@
   <h2>Per day</h2>
   <div class="scroll">
   <table>
-    <tr><th>Day</th><th>Channel</th><th class="num">Chats</th><th class="num">Over {{ th.staff_seconds|dur }}</th><th></th><th class="num">While closed</th><th class="num">Unanswered</th></tr>
+    <tr><th>Day</th><th>Inbox</th><th class="num">Chats</th><th class="num">Over {{ th.staff_seconds|dur }}</th><th class="num">Closed</th><th class="num">Open</th></tr>
     {% for r in daily %}
     <tr>
-      <td>{{ r.day.strftime('%a %d %b') }}</td>
-      <td><span class="chan {{ r.channel }}">{{ r.channel }}</span></td>
+      <td class="nowrap">{{ r.day.strftime('%a %d') }}</td>
+      <td><span class="chan {{ r.channel }}">{{ 'WA' if r.channel == 'whatsapp' else 'IG' }}</span></td>
       <td class="num">{{ r.waits }}</td>
-      <td class="num">{{ r.breached }}</td>
-      <td><div class="meter"><span style="width:{{ (100 * r.breached / r.waits)|round|int if r.waits else 0 }}%"></span></div></td>
+      <td class="num">{{ r.breached }}<div class="meter"><span style="width:{{ (100 * r.breached / r.waits)|round|int if r.waits else 0 }}%"></span></div></td>
       <td class="num">{{ r.out_of_hours }}</td>
       <td class="num">{{ r.unanswered }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="7" class="muted">No live chats recorded yet.</td></tr>
+    <tr><td colspan="6" class="muted">No live chats recorded yet.</td></tr>
     {% endfor %}
   </table>
   </div>
+  <p class="small muted">Over = waited past the alert threshold (answered late, or still open past it) · Closed = started while the shop was closed · Open = still unanswered.</p>
 
   <h2>Baseline from the WhatsApp history import</h2>
   {% set b = baseline.get('all') %}
-  {% if b %}
+  {% if b and b.waits %}
   <div class="cards">
     <div class="card"><div class="muted small">Median / p90 first response (open time)</div>
       <div class="big">{{ b.median_business|dur }}</div><div>{{ b.p90_business|dur }} p90</div></div>
