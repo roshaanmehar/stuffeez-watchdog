@@ -128,7 +128,7 @@ def test_ycloud_inbound_echo_history_and_account():
     assert msgs[0].customer_name == "Ayesha" and msgs[0].sent_at == utc(2026, 12, 21, 5, 0)
     assert msgs[1].customer_id == "923001234567"
     progress = [e for b in batches for e in b.account_events if e.kind == "HISTORY_PROGRESS"]
-    assert [e.detail["progress"] for e in progress] == [40, 60, 100]
+    assert [e.detail["progress"] for e in progress] == [100]  # only the progress-only event
     (removed,) = [e for b in batches for e in b.account_events if e.kind == "PARTNER_REMOVED"]
     assert removed.urgent
 

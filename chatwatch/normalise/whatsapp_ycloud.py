@@ -88,7 +88,11 @@ def normalise(payload: dict[str, Any], business_numbers: tuple[str, ...] = ()) -
             msg = _message(payload["whatsappMessage"], OUTBOUND, origin, business_numbers)
             batch.messages.append(msg) if msg else None
             batch.ignored += 0 if msg else 1
-        if etype == HISTORY_EVENT and "progress" in payload:
+        # YCloud repeats phase/progress on every history message (measured on
+        # the first real import, 2026-12-21: ~190 events, progress never past 5
+        # although the import was complete). Only the progress-only events say
+        # something about the import itself, so only they are recorded.
+        if etype == HISTORY_EVENT and "progress" in payload and not found:
             batch.account_events.append(
                 AccountEvent(
                     channel=WHATSAPP,
