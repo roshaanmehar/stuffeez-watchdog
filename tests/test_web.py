@@ -173,7 +173,9 @@ def test_push_subscribe_and_test_send(client, fake_clerk, db, monkeypatch):
 
 def test_the_app_and_its_config_are_served(client):
     page = client.get("/")
-    assert page.status_code == 200 and "Chats waiting" in page.text
+    assert page.status_code == 200 and "/static/brand/stuffeez-wordmark.png" in page.text
+    assert "{{v}}" not in page.text  # asset URLs carry the content hash
+    assert client.get("/static/fonts/onest-latin.woff2").status_code == 200
     cfg = client.get("/app-config.js").text
     assert FAKE_PK in cfg and "clerk.example.test" in cfg and "test-public" in cfg
     assert "test-private" not in cfg and "cron-secret" not in cfg  # only public values

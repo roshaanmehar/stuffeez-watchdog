@@ -31,7 +31,7 @@ Clerk the existing instance. Meta charges nothing while nothing is sent.
 | `chatwatch/worker.py` | `tick()`: what runs every minute |
 | `chatwatch/push.py`, `team.py`, `clerk_auth.py` | Web Push, the staff list and approvals, Clerk token checks |
 | `chatwatch/web.py`, `api/index.py`, `vercel.json` | the HTTP surface and its Vercel wiring |
-| `chatwatch/static/` | the staff app (plain HTML/JS, no build step) |
+| `chatwatch/static/` | the staff app (plain HTML/JS, no build step), in `serp`'s design language |
 | `migrations/` | SQL, applied with `python -m chatwatch.migrate` |
 
 ## Setting it up (in this order)
@@ -148,7 +148,11 @@ python -m chatwatch.worker    # the clock, locally (instead of Vercel Cron)
 **Push keys**: already generated into `.env.vercel` (VAPID, P-256). Keep them:
 changing them unsubscribes every phone, and each would have to turn alerts on again.
 
-**Icons**: `python scripts/make_icons.py` (needs Pillow, in requirements-dev).
+**Design**: the staff app uses the retail app's (`serp`) design language
+exactly: its colour tokens (light and dark, the same `stuffeez-theme` cookie),
+Onest and IBM Plex Mono, Solar Linear icons, the wordmark and the home-screen
+icons, all copied from `serp`. `chatwatch/static/app.css` names the `serp` files
+each part comes from; when `serp` changes, copy the change across.
 
 ## Personal data
 

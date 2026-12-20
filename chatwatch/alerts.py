@@ -109,7 +109,7 @@ def render_text(batch: AlertBatch) -> str:
     """Plain text: the notification body and the dry-run log line."""
     out = list(batch.lines)
     for item in batch.items:
-        out.append(f"{CHANNEL_NAME.get(item.channel, item.channel)}: {item.label} — {human_duration(item.waited_seconds)}")
+        out.append(f"{item.label} on {CHANNEL_NAME.get(item.channel, item.channel)}: {human_duration(item.waited_seconds)}")
     return "\n".join(out)
 
 
@@ -145,4 +145,4 @@ def format_window(start: datetime | None, end: datetime, tz) -> str:
     if start is None:
         return f"until {end.astimezone(tz):%H:%M}"
     s, e = start.astimezone(tz), end.astimezone(tz)
-    return f"{s:%a %H:%M} → {e:%a %H:%M}"
+    return f"{s:%a %H:%M} to {e:%a %H:%M}"

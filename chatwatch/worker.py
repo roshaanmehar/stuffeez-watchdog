@@ -142,7 +142,7 @@ def sla_tick(conn: psycopg.Connection, settings: Settings, sender: AlertSender, 
             if counts["came_in"] or still:
                 batch = AlertBatch(
                     kind=SUMMARY,
-                    title=f"Good morning — while closed ({format_window(window.closed_from, window.opened_at, hours.tz)})",
+                    title=f"While closed, {format_window(window.closed_from, window.opened_at, hours.tz)}",
                     lines=(
                         f"{_plural(counts['came_in'], 'chat')} came in "
                         f"(WhatsApp {counts['whatsapp']}, Instagram {counts['instagram']}); "
@@ -191,7 +191,7 @@ def sla_tick(conn: psycopg.Connection, settings: Settings, sender: AlertSender, 
         ).fetchall()
         if events:
             lines = tuple(_account_line(e) for e in events)
-            batch = AlertBatch(kind=ACCOUNT, title="Watchdog connection problem", lines=lines, link=link)
+            batch = AlertBatch(kind=ACCOUNT, title="WhatsApp connection problem", lines=lines, link=link)
             n = _send(sender, batch)
             if n is not None:
                 for e in events:
@@ -210,8 +210,8 @@ def _account_line(e) -> str:
     if "REMOVED" in kind or "OFFBOARD" in kind or "UNINSTALLED" in kind:
         why = f" ({reason})" if reason else ""
         return (
-            f"WhatsApp is disconnected from the API{why}: missed chats are NOT being detected. "
-            "Reconnect the number through the provider."
+            f"WhatsApp is disconnected{why}. Missed chats are not being detected. "
+            "Reconnect the number in YCloud."
         )
     return f"{e['channel']}: {kind}"
 

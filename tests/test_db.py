@@ -160,7 +160,7 @@ def test_disconnect_alerts_the_manager_once(db, settings):
     sender = LogSender()
     assert sla_tick(db, settings, sender, T0) == {"account": 2}  # PARTNER_REMOVED + history declined
     assert sla_tick(db, settings, sender, T0 + timedelta(minutes=1)) == {}
-    assert any("NOT being detected" in line for line in sender.sent[0].lines)
+    assert any("not being detected" in line for line in sender.sent[0].lines)
     names = {r["customer_id"]: r["display_name"] for r in db.execute("select * from contacts")}
     assert names == {"923001234567": "Ayesha (Gulberg)", "923009999999": None}
 
