@@ -57,6 +57,9 @@ def test_duplicate_delivery_is_counted_once(db, settings):
     drain(db, settings)
     assert one(db, "select count(*) as n from messages")["n"] == 2
     assert one(db, "select inbound_count from waits")["inbound_count"] == 2
+    # Each repeat was absorbed, not rejected: a repeat that raised would sit in
+    # the queue retrying and end as 'failed'.
+    assert one(db, "select count(*) as n from raw_events where status = 'done'")["n"] == 3
 
 
 def test_echo_arriving_first_gives_the_same_result(db, settings):
