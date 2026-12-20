@@ -154,6 +154,7 @@ def health(conn: psycopg.Connection) -> dict[str, Any]:
         " (select max(received_at) from raw_events where channel = 'instagram') as last_instagram,"
         " (select count(*) from raw_events where status = 'pending') as pending,"
         " (select count(*) from raw_events where status = 'failed') as failed,"
+        " (select count(*) from raw_events where status = 'quarantined') as quarantined,"
         " (select max(beat_at) from worker_heartbeat) as worker_beat,"
         " (select max((detail->>'progress')::numeric) from account_events where kind = 'HISTORY_PROGRESS') as history_progress,"
         " (select count(*) from messages where origin = 'history') as history_messages"

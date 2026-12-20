@@ -38,6 +38,18 @@ def insert_raw_event(conn: psycopg.Connection, channel: str, provider: str, body
     return row["id"]
 
 
+def quarantine_raw_event(
+    conn: psycopg.Connection, channel: str, provider: str, body_text: str, signature_headers: dict[str, str]
+) -> int:
+    """Keep a webhook whose signature did not verify, unprocessed (migration 003)."""
+    row = conn.execute(
+        "insert into raw_events (channel, provider, body, status, body_text, signature_headers, last_error)"
+        " values (%s, %s, null, 'quarantined', %s, %s, 'signature did not verify') returning id",
+        (channel, provider, body_text, Jsonb(signature_headers)),
+    ).fetchone()
+    return row["id"]
+
+
 def normalise(channel: str, provider: str, body: Any, settings: Settings) -> NormalisedBatch:
     """Dispatch a stored body to its normaliser. A list body is a batch of events."""
     if isinstance(body, list):

@@ -125,10 +125,33 @@ async def whatsapp_verify(request: Request):
     return _hub_challenge(request, SETTINGS.wa_verify_token)
 
 
+SIGNATURE_HEADERS = ("ycloud-signature", "x-webhook-endpoint-id", "x-360dialog-signature", "x-hub-signature-256")
+
+
 @app.post("/webhooks/whatsapp")
 async def whatsapp_webhook(request: Request):
     body = await request.body()
-    return await _accept(body, "whatsapp", SETTINGS.wa_provider, whatsapp_authorised(request.headers, body, SETTINGS))
+    ok = whatsapp_authorised(request.headers, body, SETTINGS)
+    if not ok and SETTINGS.wa_signature_mode == "quarantine":
+        # Keep it, unprocessed, with the exact bytes: if the check itself is
+        # wrong, nothing sent once (the history import) is lost.
+        headers = {h: request.headers[h] for h in SIGNATURE_HEADERS if h in request.headers}
+        headers["header_names"] = ",".join(sorted(request.headers.keys()))
+
+        def keep() -> int:
+            with db() as conn:
+                return store.quarantine_raw_event(
+                    conn, "whatsapp", SETTINGS.wa_provider, body.decode("utf-8", "replace"), headers
+                )
+
+        try:
+            event_id = await run_in_threadpool(keep)
+        except Exception as exc:  # noqa: BLE001
+            log.error("could not quarantine a whatsapp webhook: %s", type(exc).__name__)
+            raise HTTPException(503, "temporarily unavailable")
+        log.warning("whatsapp webhook signature did not verify; kept as quarantined raw event %s", event_id)
+        return PlainTextResponse("ok")
+    return await _accept(body, "whatsapp", SETTINGS.wa_provider, ok)
 
 
 @app.get("/webhooks/instagram")
@@ -175,6 +198,8 @@ def setup_missing(s: Settings) -> list[str]:
     missing = [name for name, value in required.items() if not value]
     if not s.alerts_enabled:
         missing.append("ALERTS_ENABLED=true")
+    if s.wa_signature_mode not in ("enforce", "quarantine"):
+        missing.append("WA_SIGNATURE_MODE=enforce or quarantine")
     return missing
 
 
@@ -192,6 +217,8 @@ def healthz():
         "tick_seconds_ago": ago,
         "pending": h["pending"],
         "failed": h["failed"],
+        "quarantined": h["quarantined"],
+        "signature_mode": SETTINGS.wa_signature_mode,
         "setup_missing": setup_missing(SETTINGS),
     }
     return JSONResponse(body, status_code=200 if ago is not None and ago < 180 else 503)

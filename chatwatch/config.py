@@ -78,6 +78,7 @@ class Settings:
     wa_webhook_token: str  # shared secret sent back in a custom header (360dialog `headers`)
     wa_verify_token: str  # Meta GET handshake (direct Cloud API only)
     wa_business_numbers: tuple[str, ...]  # the shop's own number(s), digits only
+    wa_signature_mode: str  # enforce (refuse a bad signature) | quarantine (keep it, unprocessed)
 
     # Instagram (API with Instagram Login)
     ig_app_secrets: tuple[str, ...]  # Instagram app secret, and the Meta app secret: either may sign
@@ -133,6 +134,7 @@ class Settings:
             wa_webhook_token=_get("WA_WEBHOOK_TOKEN"),
             wa_verify_token=_get("WA_VERIFY_TOKEN"),
             wa_business_numbers=tuple("".join(c for c in n if c.isdigit()) for n in _list("WA_BUSINESS_NUMBERS")),
+            wa_signature_mode=_get("WA_SIGNATURE_MODE", "enforce").lower(),
             ig_app_secrets=_list("IG_APP_SECRETS"),
             ig_account_id=_get("IG_ACCOUNT_ID"),
             ig_poll_seconds=_int("IG_POLL_SECONDS", 0),

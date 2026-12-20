@@ -82,6 +82,33 @@ def test_ycloud_signature(db, env, fake_clerk):
     assert one(db, "select count(*) as n from messages")["n"] == 1
 
 
+def test_quarantine_keeps_a_bad_signature_unprocessed_and_still_processes_good_ones(db, env):
+    env.setenv("WA_PROVIDER", "ycloud")
+    env.setenv("WA_SIGNING_SECRET", "whsec_x")
+    env.setenv("WA_SIGNATURE_MODE", "quarantine")
+    web.SETTINGS = Settings.from_env()
+    event = json.dumps(json.loads(body("wa_ycloud_events.json"))[0]).encode()
+    with TestClient(web.app) as c:
+        bad = c.post("/webhooks/whatsapp", content=event, headers={"YCloud-Signature": "t=1,s=deadbeef", "X-Webhook-Endpoint-ID": "ep_1"})
+        assert bad.status_code == 200  # kept, so YCloud does not give up on the history
+        good = c.post("/webhooks/whatsapp", content=event, headers={"YCloud-Signature": security.sign_ycloud(event, "whsec_x", 1797829200)})
+        assert good.status_code == 200
+        assert c.get("/healthz").json()["quarantined"] == 1
+    q = one(db, "select body, body_text, signature_headers, status from raw_events where status = 'quarantined'")
+    assert q["body"] is None and q["body_text"].encode() == event  # exact bytes, for re-verifying later
+    assert q["signature_headers"]["ycloud-signature"] == "t=1,s=deadbeef"
+    assert one(db, "select count(*) as n from messages")["n"] == 1  # only the verified one
+
+
+def test_enforce_still_refuses_a_bad_signature(db, env):
+    env.setenv("WA_PROVIDER", "ycloud")
+    env.setenv("WA_SIGNING_SECRET", "whsec_x")
+    web.SETTINGS = Settings.from_env()
+    with TestClient(web.app) as c:
+        assert c.post("/webhooks/whatsapp", content=b"{}", headers={"YCloud-Signature": "t=1,s=00"}).status_code == 401
+    assert one(db, "select count(*) as n from raw_events")["n"] == 0
+
+
 def test_instagram_signed_with_either_secret(client, db):
     b = body("ig_events.json")
     for secret in ("meta-secret", "ig-secret"):
