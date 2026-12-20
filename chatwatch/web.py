@@ -1,63 +1,68 @@
-"""uvicorn chatwatch.web:app — webhook receivers, the dashboard, health.
+"""The whole HTTP surface, served by one Vercel Python function (api/index.py).
 
-A webhook request does three things and nothing else: check the signature on
-the raw bytes, store the parsed body as a raw event, answer 200. The history
-import can arrive as many 3 MB posts within minutes and providers give up on
-an endpoint that takes more than ~5 seconds, so all normalising, de-duplicating
-and state-keeping happens in the worker. If the database cannot take the row
-the answer is 503, so the provider retries (Meta for up to 7 days, YCloud for
-about 6 hours) rather than the message being lost.
+* ``/webhooks/whatsapp`` and ``/webhooks/instagram``: check the signature on
+  the raw bytes, store the body as a raw event (committed first, so nothing is
+  lost), then process that event straight away and answer 200. If processing
+  fails the event stays pending and the next cron tick retries it. If the
+  database cannot take the row the answer is 503 so the provider retries.
+* ``/api/cron/tick``: Vercel Cron, once a minute, with ``Bearer CRON_SECRET``.
+* ``/api/*``: the staff app's calls, each with a Clerk session token.
+* ``/``, ``/sw.js``, ``/manifest.webmanifest``, ``/static/*``: the staff app.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import logging
 import secrets
-from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
 
-from . import metrics, security, store
-from .alerts import human_duration
-from .config import Settings
-from .db import make_pool, migrate
+from . import metrics, security, store, team
+from .alerts import AlertBatch
+from .clerk_auth import AuthError, ClerkVerifier, bearer, frontend_api
+from .config import Settings, load_dotenv
+from .db import connect
+from .push import WebPushSender
+from .worker import tick
 
 log = logging.getLogger("chatwatch.web")
 
-TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-TEMPLATES.env.filters["dur"] = lambda s: "—" if s is None else human_duration(int(s))
+STATIC = Path(__file__).parent / "static"
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+load_dotenv()  # local runs; a no-op on Vercel, where there is no .env file
+SETTINGS = Settings.from_env()
+logging.basicConfig(level=SETTINGS.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+_verifier: ClerkVerifier | None = None
 
 
-class State:
-    settings: Settings
-    pool: Any
+def settings() -> Settings:
+    return SETTINGS
 
 
-state = State()
+def verifier() -> ClerkVerifier:
+    global _verifier
+    if _verifier is None:
+        if not SETTINGS.clerk_publishable_key:
+            raise HTTPException(503, "CLERK_PUBLISHABLE_KEY is not set")
+        _verifier = ClerkVerifier(SETTINGS.clerk_publishable_key, SETTINGS.clerk_authorized_parties)
+    return _verifier
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    state.settings = Settings.from_env()
-    logging.basicConfig(level=state.settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    migrate(state.settings.database_url)
-    state.pool = make_pool(state.settings.database_url)
-    TEMPLATES.env.filters["local"] = lambda dt, fmt="%a %d %b %H:%M": "—" if dt is None else dt.astimezone(state.settings.hours.tz).strftime(fmt)
-    yield
-    state.pool.close()
-
-
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+def db():
+    return connect(SETTINGS.database_url)
 
 
 # -- webhooks -----------------------------------------------------------------
@@ -86,8 +91,7 @@ def _hub_challenge(request: Request, verify_token: str) -> PlainTextResponse:
     raise HTTPException(403, "verification failed")
 
 
-async def _accept(request: Request, channel: str, provider: str, authorised: bool) -> PlainTextResponse:
-    body = await request.body()
+async def _accept(body: bytes, channel: str, provider: str, authorised: bool) -> PlainTextResponse:
     if not authorised:
         # Never log the body: it is somebody's message.
         log.warning("%s webhook rejected: bad or missing signature (%d bytes)", channel, len(body))
@@ -97,12 +101,17 @@ async def _accept(request: Request, channel: str, provider: str, authorised: boo
     except ValueError:
         raise HTTPException(400, "body is not JSON")
 
-    def insert() -> int:
-        with state.pool.connection() as conn:
-            return store.insert_raw_event(conn, channel, provider, payload)
+    def store_then_process() -> int:
+        with db() as conn:
+            event_id = store.insert_raw_event(conn, channel, provider, payload)
+            try:
+                store.process_next(conn, SETTINGS, event_id=event_id)
+            except Exception as exc:  # noqa: BLE001 — stored; the cron tick retries it
+                log.error("raw event %s stored but not processed yet: %s", event_id, type(exc).__name__)
+            return event_id
 
     try:
-        event_id = await run_in_threadpool(insert)
+        event_id = await run_in_threadpool(store_then_process)
     except Exception as exc:  # noqa: BLE001
         log.error("could not store %s webhook, asking the sender to retry: %s", channel, type(exc).__name__)
         raise HTTPException(503, "temporarily unavailable")
@@ -112,145 +121,243 @@ async def _accept(request: Request, channel: str, provider: str, authorised: boo
 
 @app.get("/webhooks/whatsapp")
 async def whatsapp_verify(request: Request):
-    return _hub_challenge(request, state.settings.wa_verify_token)
+    return _hub_challenge(request, SETTINGS.wa_verify_token)
 
 
 @app.post("/webhooks/whatsapp")
 async def whatsapp_webhook(request: Request):
-    s = state.settings
     body = await request.body()
-    return await _accept(request, "whatsapp", s.wa_provider, whatsapp_authorised(request.headers, body, s))
+    return await _accept(body, "whatsapp", SETTINGS.wa_provider, whatsapp_authorised(request.headers, body, SETTINGS))
 
 
 @app.get("/webhooks/instagram")
 async def instagram_verify(request: Request):
-    return _hub_challenge(request, state.settings.ig_verify_token)
+    return _hub_challenge(request, SETTINGS.ig_verify_token)
 
 
 @app.post("/webhooks/instagram")
 async def instagram_webhook(request: Request):
     body = await request.body()
-    ok = security.verify_meta_any(body, request.headers.get("x-hub-signature-256"), state.settings.ig_app_secrets)
-    return await _accept(request, "instagram", "instagram", ok)
+    ok = security.verify_meta_any(body, request.headers.get("x-hub-signature-256"), SETTINGS.ig_app_secrets)
+    return await _accept(body, "instagram", "instagram", ok)
 
 
-# -- health ---------------------------------------------------------------------
+# -- the clock ------------------------------------------------------------------
+
+
+@app.get("/api/cron/tick")
+def cron_tick(authorization: Annotated[str | None, Header()] = None):
+    expected = f"Bearer {SETTINGS.cron_secret}"
+    if not SETTINGS.cron_secret or not secrets.compare_digest((authorization or "").encode(), expected.encode()):
+        raise HTTPException(401, "not the scheduler")
+    with db() as conn:
+        result = tick(conn, SETTINGS)
+    log.info("tick: %s", result)
+    return result
 
 
 @app.get("/healthz")
-async def healthz():
-    def check() -> dict:
-        with state.pool.connection() as conn:
-            h = metrics.health(conn)
-        now = store.utcnow()
-        beat = h["worker_beat"]
-        return {
-            "database": "ok",
-            "worker_seconds_ago": None if beat is None else int((now - beat).total_seconds()),
-            "pending": h["pending"],
-            "failed": h["failed"],
-        }
-
+def healthz():
     try:
-        body = await run_in_threadpool(check)
+        with db() as conn:
+            h = metrics.health(conn)
     except Exception:  # noqa: BLE001
         return JSONResponse({"database": "unavailable"}, status_code=503)
-    ok = body["worker_seconds_ago"] is not None and body["worker_seconds_ago"] < 120
-    return JSONResponse(body, status_code=200 if ok else 503)
+    beat = h["worker_beat"]
+    ago = None if beat is None else int((store.utcnow() - beat).total_seconds())
+    body = {"database": "ok", "tick_seconds_ago": ago, "pending": h["pending"], "failed": h["failed"]}
+    return JSONResponse(body, status_code=200 if ago is not None and ago < 180 else 503)
 
 
-# -- dashboard ------------------------------------------------------------------
-
-basic = HTTPBasic(realm="chatwatch")
+# -- the staff app's API ------------------------------------------------------------
 
 
-def require_user(creds: Annotated[HTTPBasicCredentials, Depends(basic)]) -> str:
-    s = state.settings
-    if not s.dashboard_password:
-        raise HTTPException(503, "Set DASHBOARD_PASSWORD to open the dashboard.")
-    user_ok = secrets.compare_digest(creds.username.encode(), s.dashboard_user.encode())
-    pass_ok = secrets.compare_digest(creds.password.encode(), s.dashboard_password.encode())
-    if not (user_ok and pass_ok):
-        raise HTTPException(401, "wrong user or password", headers={"WWW-Authenticate": 'Basic realm="chatwatch"'})
-    return creds.username
+def current_person(authorization: Annotated[str | None, Header()] = None) -> dict[str, Any]:
+    """Whoever holds a valid Clerk session. Their staff row is made on first sight."""
+    try:
+        claims = verifier().verify(bearer(authorization))
+    except AuthError as exc:
+        raise HTTPException(401, str(exc))
+    with db() as conn:
+        return team.ensure(conn, claims["sub"], SETTINGS.manager_clerk_ids)
 
 
-def form_token(conversation_id: int) -> str:
-    """Ties a dismiss form to this server's password, so another site cannot post one."""
-    key = state.settings.dashboard_password.encode()
-    return hmac.new(key, f"dismiss:{conversation_id}".encode(), hashlib.sha256).hexdigest()[:32]
+def active_staff(person: Annotated[dict, Depends(current_person)]) -> dict[str, Any]:
+    if person["status"] != "active":
+        raise HTTPException(403, "waiting for a manager to approve this account")
+    return person
 
 
-def dashboard_data(days: int) -> dict[str, Any]:
-    s = state.settings
-    now = store.utcnow()
-    since = now - timedelta(days=days)
-    far_past = now - timedelta(days=3650)
-    with state.pool.connection() as conn:
-        waiting = metrics.waiting(conn, s, now)
-        return {
-            "now": now,
-            "days": days,
-            "live": [w for w in waiting if w.status == "live"],
-            "given_up": [w for w in waiting if w.status != "live"],
-            "stats": metrics.response_stats(conn, s, since, now, "live"),
-            "baseline": metrics.response_stats(conn, s, far_past, now, "history"),
-            "daily": metrics.daily(conn, s, now, days=max(days, 14)),
-            "health": metrics.health(conn),
-            "settings": s,
-        }
+def manager(person: Annotated[dict, Depends(active_staff)]) -> dict[str, Any]:
+    if person["role"] != "manager":
+        raise HTTPException(403, "managers only")
+    return person
 
 
-@app.get("/", response_class=HTMLResponse)
-async def dashboard(request: Request, user: Annotated[str, Depends(require_user)], days: int = 7):
-    days = days if days in (1, 7, 30, 90) else 7
-    data = await run_in_threadpool(dashboard_data, days)
-    data["token_for"] = form_token
-    return TEMPLATES.TemplateResponse(request, "dashboard.html", data)
+def _public(person: dict[str, Any]) -> dict[str, Any]:
+    return {k: person[k] for k in ("clerk_user_id", "display_name", "role", "status", "alerts")}
 
 
-@app.post("/conversations/{conversation_id}/dismiss")
-async def dismiss(
-    request: Request,
-    conversation_id: int,
-    user: Annotated[str, Depends(require_user)],
-    token: Annotated[str, Form()],
-):
-    if not secrets.compare_digest(token, form_token(conversation_id)):
-        raise HTTPException(403, "stale or forged form")
+@app.get("/api/me")
+def me(person: Annotated[dict, Depends(current_person)]):
+    return _public(person)
 
-    def run() -> bool:
-        with state.pool.connection() as conn:
-            return store.dismiss(conn, conversation_id, state.settings.hours)
 
-    await run_in_threadpool(run)
-    log.info("conversation %s dismissed from the dashboard by %s", conversation_id, user)
-    return RedirectResponse("/", status_code=303)
+@app.post("/api/me")
+def update_me(person: Annotated[dict, Depends(current_person)], payload: Annotated[dict, Body()]):
+    with db() as conn:
+        if isinstance(payload.get("display_name"), str):
+            team.set_name(conn, person["clerk_user_id"], payload["display_name"])
+        if isinstance(payload.get("alerts"), bool) and person["status"] == "active":
+            team.set_alerts(conn, person["clerk_user_id"], payload["alerts"])
+        fresh = conn.execute("select * from staff where clerk_user_id = %s", (person["clerk_user_id"],)).fetchone()
+    return _public(fresh)
 
 
 @app.get("/api/summary")
-async def api_summary(user: Annotated[str, Depends(require_user)], days: int = 7):
-    """The same figures as the dashboard, as JSON — the contract the retail
-    system (or a phone app) reads. Labels are masked as in alerts."""
-    data = await run_in_threadpool(dashboard_data, days if days in (1, 7, 30, 90) else 7)
+def summary(person: Annotated[dict, Depends(active_staff)], days: int = 7):
+    days = days if days in (1, 7, 30, 90) else 7
+    s = SETTINGS
+    now = store.utcnow()
+    with db() as conn:
+        waiting = metrics.waiting(conn, s, now)
+        phones = {
+            r["id"]: r["customer_phone"]
+            for r in conn.execute(
+                "select id, customer_phone from conversations where state = 'waiting' and channel = 'whatsapp'"
+            )
+        }
+        stats = metrics.response_stats(conn, s, now - timedelta(days=days), now, "live")
+        baseline = metrics.response_stats(conn, s, now - timedelta(days=3650), now, "history")
+        daily = metrics.daily(conn, s, now, days=max(days, 7))
+        health = metrics.health(conn)
 
     def row(w):
+        phone = phones.get(w.conversation_id)
         return {
             "conversation_id": w.conversation_id,
             "channel": w.channel,
             "label": w.label,
-            "waiting_since": w.waiting_since.isoformat(),
+            "waiting_since": w.waiting_since,
             "business_waited_seconds": w.business_waited,
+            "wall_waited_seconds": w.wall_waited,
+            "unanswered": w.unanswered,
             "breached": w.breached,
             "alerted": list(w.alerted),
+            "status": w.status,
+            # Opens the chat in the WhatsApp (Business) app on the phone.
+            "open_url": f"https://wa.me/{phone}" if phone else None,
         }
 
-    # FastAPI's encoder turns dates and numerics into JSON.
     return {
-        "generated_at": data["now"],
-        "waiting": [row(w) for w in data["live"]],
-        "given_up": len(data["given_up"]),
-        "response_times": data["stats"],
-        "baseline": data["baseline"],
-        "daily": data["daily"],
+        "generated_at": now,
+        "days": days,
+        "thresholds": {"staff_seconds": s.sla_staff_seconds, "manager_seconds": s.sla_manager_seconds},
+        "waiting": [row(w) for w in waiting if w.status == "live"],
+        "given_up": [row(w) for w in waiting if w.status != "live"][:50],
+        "response_times": stats,
+        "baseline": baseline,
+        "daily": daily,
+        "health": {
+            "last_whatsapp": health["last_whatsapp"],
+            "last_instagram": health["last_instagram"],
+            "tick": health["worker_beat"],
+            "pending": health["pending"],
+            "failed": health["failed"],
+            "history_progress": health["history_progress"],
+            "history_messages": health["history_messages"],
+            "urgent_events": [{"kind": e["kind"], "received_at": e["received_at"]} for e in health["urgent_events"]],
+        },
     }
+
+
+@app.post("/api/conversations/{conversation_id}/dismiss")
+def dismiss(conversation_id: int, person: Annotated[dict, Depends(active_staff)]):
+    with db() as conn:
+        done = store.dismiss(conn, conversation_id, SETTINGS.hours)
+    log.info("conversation %s marked handled by %s: %s", conversation_id, person["clerk_user_id"], done)
+    return {"dismissed": done}
+
+
+@app.post("/api/push/subscribe")
+def push_subscribe(
+    person: Annotated[dict, Depends(active_staff)],
+    subscription: Annotated[dict, Body()],
+    user_agent: Annotated[str | None, Header()] = None,
+):
+    try:
+        with db() as conn:
+            team.save_subscription(conn, person["clerk_user_id"], subscription, user_agent)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {"subscribed": True}
+
+
+@app.post("/api/push/unsubscribe")
+def push_unsubscribe(person: Annotated[dict, Depends(current_person)], payload: Annotated[dict, Body()]):
+    with db() as conn:
+        team.delete_subscription(conn, person["clerk_user_id"], str(payload.get("endpoint") or ""))
+    return {"subscribed": False}
+
+
+@app.post("/api/push/test")
+def push_test(person: Annotated[dict, Depends(active_staff)]):
+    if not (SETTINGS.vapid_private_key and SETTINGS.vapid_public_key):
+        raise HTTPException(503, "VAPID keys are not set on the server")
+    with db() as conn:
+        sender = WebPushSender(conn, SETTINGS.vapid_private_key, SETTINGS.vapid_subject, only_user=person["clerk_user_id"])
+        try:
+            n = sender.send(AlertBatch(kind="staff", title="Test alert", lines=("Notifications work on this phone.",)))
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc))
+    return {"delivered": n}
+
+
+@app.get("/api/team")
+def team_list(person: Annotated[dict, Depends(manager)]):
+    with db() as conn:
+        return {"members": team.members(conn), "me": person["clerk_user_id"]}
+
+
+@app.post("/api/team/{clerk_user_id}")
+def team_decide(clerk_user_id: str, person: Annotated[dict, Depends(manager)], payload: Annotated[dict, Body()]):
+    action = str(payload.get("action") or "")
+    if action not in ("approve-staff", "approve-manager", "remove"):
+        raise HTTPException(400, "unknown action")
+    with db() as conn:
+        ok = team.decide(conn, clerk_user_id, action, by=person["clerk_user_id"])
+    if not ok:
+        raise HTTPException(409, "not changed (you cannot remove or demote yourself)")
+    return {"ok": True}
+
+
+# -- the staff app itself -------------------------------------------------------
+
+
+@app.get("/app-config.js")
+def app_config():
+    s = SETTINGS
+    config = {
+        "clerkPublishableKey": s.clerk_publishable_key,
+        "clerkFrontendApi": frontend_api(s.clerk_publishable_key) if s.clerk_publishable_key else "",
+        "vapidPublicKey": s.vapid_public_key,
+        "businessTz": s.business_tz,
+    }
+    return Response("window.CHATWATCH = " + json.dumps(config) + ";\n", media_type="text/javascript", headers=NO_CACHE)
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html", headers=NO_CACHE)
+
+
+@app.get("/sw.js")
+def service_worker():
+    # Served from the root so it controls the whole app; never cached, so a
+    # change reaches phones on their next visit.
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript", headers={**NO_CACHE, "Service-Worker-Allowed": "/"})
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")

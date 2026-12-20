@@ -1,0 +1,9 @@
+.venv
+.env
+.env.*
+tests
+docs
+scripts
+.pytest_cache
+.playwright-mcp
+docker-compose.yml
