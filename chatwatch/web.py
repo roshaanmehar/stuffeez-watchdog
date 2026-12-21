@@ -279,6 +279,50 @@ def diag_instagram(authorization: Annotated[str | None, Header()] = None):
     return out
 
 
+@app.get("/api/diag/instagram/matrix")
+def diag_instagram_matrix(authorization: Annotated[str | None, Header()] = None):
+    """Try the deployed token every way Meta might want it (host, header or query,
+    with or without appsecret_proof) against a few read-only paths, and report
+    which combinations Meta accepts. Protected by CRON_SECRET."""
+    expected = f"Bearer {SETTINGS.cron_secret}"
+    if not SETTINGS.cron_secret or not secrets.compare_digest((authorization or "").encode(), expected.encode()):
+        raise HTTPException(401, "not allowed")
+    import hmac as _hmac
+
+    import httpx
+
+    s = SETTINGS
+    tok = s.ig_access_token
+    proofs = {"none": None}
+    for i, sec in enumerate(s.ig_app_secrets):
+        proofs[f"proof{i}"] = _hmac.new(sec.encode(), tok.encode(), hashlib.sha256).hexdigest()
+    hosts = ["https://graph.facebook.com", "https://graph.instagram.com"]
+    paths = ["me?fields=id,name", "112146861842929?fields=id,username,name", "me/accounts?fields=id,name,instagram_business_account"]
+    results = []
+    with httpx.Client(timeout=15) as c:
+        for host in hosts:
+            for path in paths:
+                for how in ("query", "bearer"):
+                    for pname, proof in proofs.items():
+                        url = f"{host}/{s.ig_api_version}/{path}"
+                        params, headers = {}, {}
+                        if how == "query":
+                            params["access_token"] = tok
+                        else:
+                            headers["Authorization"] = f"Bearer {tok}"
+                        if proof:
+                            params["appsecret_proof"] = proof
+                        r = c.get(url, params=params, headers=headers)
+                        body = r.json() if r.content else {}
+                        results.append({
+                            "host": host.split("//")[1], "path": path.split("?")[0], "auth": how, "proof": pname,
+                            "status": r.status_code,
+                            "ok": str(body)[:200] if r.status_code == 200 else None,
+                            "error": (body.get("error") or {}).get("message") if r.status_code != 200 else None,
+                        })
+    return results
+
+
 @app.post("/api/diag/instagram/subscribe")
 def diag_instagram_subscribe(account: str, authorization: Annotated[str | None, Header()] = None):
     """Subscribe an Instagram account (by its API id) to this app's webhook with
