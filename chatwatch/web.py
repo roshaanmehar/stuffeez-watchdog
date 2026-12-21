@@ -256,6 +256,26 @@ def diag_instagram(authorization: Annotated[str | None, Header()] = None):
                 ],
             }
         out["conversations"] = conv
+        # Meta's own inspector, signed in as the app itself (app id | secret).
+        app_id = "2277015856568648"  # the Stuffeez Watch app, from its dashboard URLs
+        inspected = []
+        for secret in s.ig_app_secrets:
+            r = c.get(f"https://graph.facebook.com/{s.ig_api_version}/debug_token",
+                      params={"input_token": tok, "access_token": f"{app_id}|{secret}"})
+            body = r.json() if r.content else {}
+            data = body.get("data", {})
+            inspected.append({
+                "status": r.status_code,
+                "error": body.get("error", {}).get("message") if "error" in body else None,
+                "is_valid": data.get("is_valid"),
+                "type": data.get("type"),
+                "app_id": data.get("app_id"),
+                "expires_at": data.get("expires_at"),
+                "scopes": data.get("scopes"),
+                "granular_scopes": data.get("granular_scopes"),
+                "token_error": (data.get("error") or {}).get("message"),
+            })
+        out["debug_token"] = inspected
     return out
 
 
