@@ -326,7 +326,7 @@ def diag_instagram_matrix(authorization: Annotated[str | None, Header()] = None)
 @app.get("/api/diag/instagram/probe")
 def diag_instagram_probe(paths: str, authorization: Annotated[str | None, Header()] = None):
     """Read-only GETs on graph.facebook.com with the deployed token, for finding
-    an account's API id. `paths` is comma-separated. Protected by CRON_SECRET."""
+    an account's API id. `paths` is separated by semicolons (fields use commas). Protected by CRON_SECRET."""
     expected = f"Bearer {SETTINGS.cron_secret}"
     if not SETTINGS.cron_secret or not secrets.compare_digest((authorization or "").encode(), expected.encode()):
         raise HTTPException(401, "not allowed")
@@ -335,7 +335,7 @@ def diag_instagram_probe(paths: str, authorization: Annotated[str | None, Header
     s = SETTINGS
     out = {}
     with httpx.Client(timeout=15) as c:
-        for path in [p.strip() for p in paths.split(",") if p.strip()][:10]:
+        for path in [p.strip() for p in paths.split(";") if p.strip()][:10]:
             r = c.get(f"https://graph.facebook.com/{s.ig_api_version}/{path}", params={"access_token": s.ig_access_token})
             body = r.json() if r.content else {}
             out[path] = {"status": r.status_code, "body": body if r.status_code == 200 else (body.get("error") or {}).get("message")}
