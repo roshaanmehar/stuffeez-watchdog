@@ -31,6 +31,10 @@ class WaitingRow:
     unanswered: int
     alerted: tuple[str, ...]
     breached: bool  # past the staff threshold in business time
+    preview: str | None = None  # latest customer message, or what kind it was
+    phone: str | None = None
+    acked_by: str | None = None  # who tapped On it for this wait
+    acked_at: datetime | None = None
 
 
 WAITING_SQL = """
@@ -42,11 +46,29 @@ select c.id, c.channel, c.customer_id, c.customer_name, c.customer_phone, c.wait
        (select coalesce(array_agg(distinct a.kind), '{}') from alerts a
          where a.conversation_id = c.id and a.sent_at >= c.waiting_since) as alerted,
        (select count(*) from messages m
-         where m.conversation_id = c.id and m.direction = 'in' and m.sent_at >= c.waiting_since) as unanswered
+         where m.conversation_id = c.id and m.direction = 'in' and m.sent_at >= c.waiting_since) as unanswered,
+       (select coalesce(m.text, '[' || m.msg_type || ']') from messages m
+         where m.conversation_id = c.id and m.direction = 'in' order by m.sent_at desc limit 1) as preview,
+       (select coalesce(st.display_name, 'Someone') from acknowledgements a left join staff st using (clerk_user_id)
+         where a.conversation_id = c.id and a.acked_at >= c.waiting_since order by a.acked_at desc limit 1) as acked_by,
+       (select max(a.acked_at) from acknowledgements a
+         where a.conversation_id = c.id and a.acked_at >= c.waiting_since) as acked_at
   from conversations c
  where c.state = 'waiting'
  order by c.waiting_since
 """
+
+
+KIND_WORDS = {"audio": "Voice note", "image": "Photo", "video": "Video", "document": "Document",
+              "sticker": "Sticker", "location": "Location", "contacts": "Contact card", "unsupported": "A message WhatsApp cannot show here",
+              "media_placeholder": "A picture or file", "order": "Cart order", "postback": "Button tap"}
+
+
+def _preview(raw: str | None) -> str | None:
+    """The customer's latest message; a [type] marker becomes a word."""
+    if raw and raw.startswith("[") and raw.endswith("]"):
+        return KIND_WORDS.get(raw[1:-1], "A message")
+    return raw
 
 
 def waiting(conn: psycopg.Connection, settings: Settings, now: datetime) -> list[WaitingRow]:
@@ -75,6 +97,10 @@ def waiting(conn: psycopg.Connection, settings: Settings, now: datetime) -> list
                 unanswered=r["unanswered"],
                 alerted=tuple(sorted(r["alerted"] or ())),
                 breached=sla.breached(business, th),
+                preview=_preview(r["preview"]),
+                phone=r["customer_phone"],
+                acked_by=r["acked_by"],
+                acked_at=r["acked_at"],
             )
         )
     return out

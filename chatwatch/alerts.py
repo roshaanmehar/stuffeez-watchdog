@@ -95,6 +95,8 @@ class AlertBatch:
     items: tuple[AlertItem, ...] = ()
     lines: tuple[str, ...] = ()  # free text lines (summary figures, account detail)
     link: str = ""
+    loud: bool = False  # vibrate long, stay on screen, sound the app's alarm
+    preview: str | None = None  # the customer's latest message (NOTIFY_WITH_TEXT)
 
 
 class AlertSender(Protocol):
@@ -114,16 +116,29 @@ def render_text(batch: AlertBatch) -> str:
 
 
 def notification(batch: AlertBatch) -> dict:
-    """The JSON the service worker turns into a notification."""
+    """The JSON the service worker turns into a notification. A staff or manager
+    alert is about one chat: its tag is that chat's, so a repeat replaces the
+    last one instead of piling up, and tapping it opens that chat."""
     single = batch.items[0].conversation_id if len(batch.items) == 1 else None
+    if single and batch.kind in (STAFF, MANAGER):
+        item = batch.items[0]
+        where = f"{CHANNEL_NAME.get(item.channel, item.channel)}, waiting {human_duration(item.waited_seconds)}"
+        text = (batch.preview or "").strip()
+        if len(text) > 140:
+            text = text[:139] + "…"
+        body = f"{text}\n{where}" if text else where
+        tag = f"chatwatch-c{single}"
+    else:
+        body = render_text(batch)
+        tag = f"chatwatch-{batch.kind}"
     return {
         "title": batch.title,
-        "body": render_text(batch),
-        # One notification per kind, replaced by the next, so a phone shows the
-        # current state rather than a pile of stale ones.
-        "tag": f"chatwatch-{batch.kind}",
+        "body": body,
+        "tag": tag,
         "url": f"/?c={single}" if single else "/",
         "kind": batch.kind,
+        "loud": batch.loud,
+        "conversation_id": single,
     }
 
 

@@ -87,10 +87,24 @@ def test_alerts_off_means_no_notifications(db):
     assert [c["subscription_info"]["endpoint"] for c in rec.calls] == ["https://push.test/m1/0"]  # fell back
 
 
-def test_notification_payload_carries_no_message_text_and_links_to_the_chat():
-    n = notification(BATCH)
-    assert n["url"] == "/?c=7" and n["tag"] == "chatwatch-staff"
-    assert "Ayesha (••4567)" in n["body"] and "2m" in n["body"]
+def test_a_chat_alert_is_one_notification_per_chat_with_its_message():
+    n = notification(AlertBatch(kind="staff", title="Waiting 2m: Ayesha (••4567)",
+                                items=(AlertItem("whatsapp", "Ayesha (••4567)", 130, 7),), preview="price kya hai?", loud=True))
+    assert n["url"] == "/?c=7" and n["tag"] == "chatwatch-c7" and n["conversation_id"] == 7 and n["loud"] is True
+    assert n["body"] == "price kya hai?\nWhatsApp, waiting 2m"
+    plain = notification(AlertBatch(kind="staff", title="t", items=(AlertItem("whatsapp", "x", 130, 7),)))
+    assert plain["body"] == "WhatsApp, waiting 2m"  # NOTIFY_WITH_TEXT off: no message text
+
+
+def test_the_on_it_link_is_signed_for_one_chat_and_one_person():
+    from chatwatch.push import ack_signature, with_ack
+
+    note = with_ack({"conversation_id": 7, "kind": "staff"}, "user_a", "secret")
+    q = dict(part.split("=") for part in note["ack_url"].split("?")[1].split("&"))
+    assert q["c"] == "7" and q["u"] == "user_a"
+    assert q["t"] == ack_signature("secret", 7, "user_a", int(q["e"]))
+    assert q["t"] != ack_signature("secret", 8, "user_a", int(q["e"]))
+    assert "ack_url" not in with_ack({"conversation_id": None, "kind": "summary"}, "user_a", "secret")
 
 
 @pytest.mark.db
@@ -107,8 +121,8 @@ def test_a_tick_delivers_through_push_end_to_end(db, settings, monkeypatch):
     now = datetime(2026, 12, 21, 5, 3, tzinfo=timezone.utc)  # 10:03 in Lahore, 3 minutes after the message
     result = tick(db, s, now=now, sender=WebPushSender(db, "priv", "mailto:x", send_fn=rec))
     assert result["retried"] == 1 and result["alerts"] == {"staff": 1}
-    assert "Ayesha" in json.loads(rec.calls[0]["data"])["body"]
-    assert tick(db, s, now=now + timedelta(seconds=60), sender=WebPushSender(db, "priv", "mailto:x", send_fn=rec))["alerts"] == {}
+    assert "Ayesha" in json.loads(rec.calls[0]["data"])["title"]
+    assert tick(db, s, now=now + timedelta(seconds=60), sender=WebPushSender(db, "priv", "mailto:x", send_fn=rec))["alerts"] == {}  # repeat is 3m
 
 
 @pytest.mark.db

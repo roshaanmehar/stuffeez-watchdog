@@ -87,6 +87,7 @@ class Settings:
     ig_verify_token: str
     ig_access_token: str  # optional: looks up a customer's @username for alerts
     ig_api_version: str
+    ycloud_api_key: str  # fetches voice notes and pictures for the chat screen
     ig_graph_base: str  # https://graph.facebook.com (Unified login) or https://graph.instagram.com
 
     # Shop hours and thresholds
@@ -98,6 +99,9 @@ class Settings:
     stale_after_hours: int
     silence_alert_hours: float
     sla_tick_seconds: int
+    repeat_every_seconds: int  # staff alert repeats this often until somebody is on it (0 = never)
+    loud_after_seconds: int  # repeats turn loud after this much waiting (0 = never)
+    notify_with_text: bool  # notifications carry the customer's latest message
 
     # Alerts: Web Push to the staff app
     alerts_enabled: bool  # false = write alerts to the log instead (dry run)
@@ -142,6 +146,7 @@ class Settings:
             ig_verify_token=_get("IG_VERIFY_TOKEN"),
             ig_access_token=_get("IG_ACCESS_TOKEN"),
             ig_api_version=_get("IG_API_VERSION", "v27.0"),
+            ycloud_api_key=_get("YCLOUD_API_KEY"),
             ig_graph_base=_get("IG_GRAPH_BASE", "https://graph.facebook.com").rstrip("/"),
             business_tz=_get("BUSINESS_TZ", "Asia/Karachi"),
             business_hours_spec=_get("BUSINESS_HOURS", "mon-sun 10:00-22:00"),
@@ -151,6 +156,9 @@ class Settings:
             stale_after_hours=_int("STALE_AFTER_HOURS", 72),
             silence_alert_hours=_float("SILENCE_ALERT_HOURS", 4),
             sla_tick_seconds=_int("SLA_TICK_SECONDS", 30),
+            repeat_every_seconds=_int("REPEAT_EVERY_SECONDS", 180),
+            loud_after_seconds=_int("LOUD_AFTER_SECONDS", 480),
+            notify_with_text=_bool("NOTIFY_WITH_TEXT", True),
             alerts_enabled=_bool("ALERTS_ENABLED", False),
             vapid_public_key=_get("VAPID_PUBLIC_KEY"),
             vapid_private_key=_get("VAPID_PRIVATE_KEY"),
@@ -182,4 +190,6 @@ class Settings:
             staff_seconds=self.sla_staff_seconds,
             manager_seconds=self.sla_manager_seconds,
             stale_after=timedelta(hours=self.stale_after_hours),
+            repeat_every_seconds=self.repeat_every_seconds,
+            loud_after_seconds=self.loud_after_seconds,
         )

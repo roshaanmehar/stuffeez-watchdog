@@ -9,8 +9,11 @@ is involved, and it costs nothing.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -24,7 +27,7 @@ log = logging.getLogger(__name__)
 
 def _subscriptions(conn: psycopg.Connection, roles: tuple[str, ...], clerk_user_id: str | None = None) -> list[dict[str, Any]]:
     sql = (
-        "select p.id, p.endpoint, p.p256dh, p.auth from push_subscriptions p"
+        "select p.id, p.endpoint, p.p256dh, p.auth, p.clerk_user_id from push_subscriptions p"
         " join staff s using (clerk_user_id)"
         " where s.status = 'active' and s.alerts and s.role = any(%s)"
     )
@@ -43,6 +46,7 @@ class WebPushSender:
     name: str = "webpush"
     send_fn: Callable[..., Any] | None = None  # None: pywebpush.webpush, looked up when sending
     only_user: str | None = None  # a test notification to one person
+    ack_secret: str = ""  # signs the On it link in each notification
 
     def send(self, batch: AlertBatch) -> int:
         roles = AUDIENCE[batch.kind] if not self.only_user else ("staff", "manager")
@@ -53,14 +57,14 @@ class WebPushSender:
             subs = _subscriptions(self.conn, ("manager",))
         if not subs:
             raise RuntimeError(f"nobody has notifications turned on for {batch.kind} alerts")
-        payload = json.dumps(notification(batch), ensure_ascii=False)
+        note = notification(batch)
         send = self.send_fn or webpush
         delivered = 0
         for s in subs:
             try:
                 send(
                     subscription_info={"endpoint": s["endpoint"], "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}},
-                    data=payload,
+                    data=json.dumps(with_ack(note, s["clerk_user_id"], self.ack_secret), ensure_ascii=False),
                     vapid_private_key=self.vapid_private_key,
                     vapid_claims={"sub": self.vapid_subject},
                     ttl=TTL_SECONDS.get(batch.kind, 600),
@@ -92,5 +96,25 @@ def make_sender(settings, conn: psycopg.Connection) -> AlertSender:
     if settings.alerts_enabled:
         if not (settings.vapid_private_key and settings.vapid_public_key):
             raise ValueError("ALERTS_ENABLED is on but the VAPID keys are not set")
-        return WebPushSender(conn, settings.vapid_private_key, settings.vapid_subject)
+        return WebPushSender(conn, settings.vapid_private_key, settings.vapid_subject, ack_secret=settings.cron_secret)
     return LogSender()
+
+
+ACK_LIFETIME = 6 * 3600
+
+
+def ack_signature(secret: str, conversation_id: int, clerk_user_id: str, expires: int) -> str:
+    key = hmac.new(secret.encode(), b"ack", hashlib.sha256).digest()
+    return hmac.new(key, f"{conversation_id}:{clerk_user_id}:{expires}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def with_ack(note: dict, clerk_user_id: str, secret: str) -> dict:
+    """Add a signed link the notification's On it button can call without a
+    sign-in (a service worker has no Clerk session). It names one chat and one
+    person and stops working after ACK_LIFETIME."""
+    cid = note.get("conversation_id")
+    if not cid or not secret or note.get("kind") not in ("staff", "manager"):
+        return note
+    expires = int(time.time()) + ACK_LIFETIME
+    sig = ack_signature(secret, cid, clerk_user_id, expires)
+    return {**note, "ack_url": f"/api/ack?c={cid}&u={clerk_user_id}&e={expires}&t={sig}"}

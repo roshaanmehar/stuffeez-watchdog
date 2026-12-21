@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 import httpx
 import psycopg
 
-from . import instagram_api, metrics, sla, store
+from . import instagram_api, metrics, shop_settings, sla, store
 from .alerts import (
     ACCOUNT,
     MANAGER,
@@ -86,42 +86,54 @@ def sla_tick(conn: psycopg.Connection, settings: Settings, sender: AlertSender, 
         if not conn.execute("select pg_try_advisory_xact_lock(%s) as ok", (SLA_LOCK,)).fetchone()["ok"]:
             return sent
 
-        # 1. Staff and manager alerts for chats waiting too long.
+        # 1. Staff alerts (repeating, then loud) and the manager escalation,
+        # one notification per chat so tapping it opens that chat and "On it"
+        # stops that one.
         rows = metrics.waiting(conn, settings, now)
         by_id = {r.conversation_id: r for r in rows}
-        open_waits = [sla.OpenWait(r.conversation_id, r.channel, r.label, r.waiting_since, r.origin) for r in rows]
-        history = []
+        open_waits = [
+            sla.OpenWait(r.conversation_id, r.channel, r.label, r.waiting_since, r.origin,
+                         preview=r.preview if settings.notify_with_text else None)
+            for r in rows
+        ]
+        history, acks = [], []
         if rows:
+            since = min(r.waiting_since for r in rows)
             history = [
                 sla.SentAlert(a["conversation_id"], a["kind"], a["sent_at"])
                 for a in conn.execute(
                     "select conversation_id, kind, sent_at from alerts"
                     " where kind in ('staff', 'manager') and conversation_id = any(%s) and sent_at >= %s",
-                    (list(by_id), min(r.waiting_since for r in rows)),
+                    (list(by_id), since),
                 )
             ]
-        due = sla.due_alerts(open_waits, history, now, hours, th)
-        for level in (STAFF, MANAGER):
-            items = [d for d in due if d.level == level]
-            if not items:
-                continue
-            limit = th.seconds_for(level)
-            title = (
-                f"{_plural(len(items), 'chat')} waiting over {human_duration(limit)}"
-                if level == STAFF
-                else f"Escalation: {_plural(len(items), 'chat')} unanswered over {human_duration(limit)}"
-            )
+            acks = [
+                sla.Ack(a["conversation_id"], a["acked_at"])
+                for a in conn.execute(
+                    "select conversation_id, acked_at from acknowledgements where conversation_id = any(%s) and acked_at >= %s",
+                    (list(by_id), since),
+                )
+            ]
+        for d in sla.due_alerts(open_waits, history, now, hours, th, acks):
+            waited = human_duration(d.business_waited)
+            if d.level == MANAGER:
+                title = f"Escalation: {d.wait.customer_label} unanswered {waited}"
+            elif d.repeat:
+                title = f"Still waiting {waited}: {d.wait.customer_label}"
+            else:
+                title = f"Waiting {waited}: {d.wait.customer_label}"
             batch = AlertBatch(
-                kind=level,
+                kind=d.level,
                 title=title,
-                items=tuple(AlertItem(d.wait.channel, d.wait.customer_label, d.business_waited, d.wait.conversation_id) for d in items),
+                items=(AlertItem(d.wait.channel, d.wait.customer_label, d.business_waited, d.wait.conversation_id),),
                 link=link,
+                loud=d.loud,
+                preview=d.wait.preview,
             )
             n = _send(sender, batch)
             if n is not None:
-                for d in items:
-                    _record(conn, now, level, n, d.wait.conversation_id, d.wait.started_at)
-                sent[level] = len(items)
+                _record(conn, now, d.level, n, d.wait.conversation_id, d.wait.started_at)
+                sent[d.level] = sent.get(d.level, 0) + 1
 
         # 2. The opening summary: what came in while the shop was closed.
         keys = [r["dedupe_key"] for r in conn.execute(
@@ -243,6 +255,8 @@ def tick(
     """One minute's work. Returns what it did, for the cron response and the log."""
     now = now or store.utcnow()
     started = time.monotonic()
+    # A manager's changes in the app (shop_settings) override the environment.
+    settings = shop_settings.effective(conn, settings)
     retried = 0
     while time.monotonic() - started < budget_seconds and store.process_next(conn, settings):
         retried += 1

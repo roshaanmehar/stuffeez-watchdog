@@ -97,18 +97,50 @@ def test_history_builds_a_baseline_and_never_pages(db, settings):
     assert base["all"]["waits"] == 2 and base["all"]["unanswered"] == 1
 
 
-def test_staff_then_manager_alert_once_each(db, settings):
+def test_staff_alert_repeats_turns_loud_and_escalates_once(db, settings):
+    # Defaults: staff at 2m, repeat every 3m, loud from 8m, manager at 10m.
     push(db, None, body=_inbound_only())
     drain(db, settings)
     sender = LogSender()
     assert sla_tick(db, settings, sender, T0 + timedelta(minutes=1)) == {}
     assert sla_tick(db, settings, sender, T0 + timedelta(minutes=2)) == {"staff": 1}
-    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=3)) == {}
+    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=3)) == {}  # 1m since the last
+    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=5)) == {"staff": 1}  # the repeat
+    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=8)) == {"staff": 1}
     assert sla_tick(db, settings, sender, T0 + timedelta(minutes=10)) == {"manager": 1}
-    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=30)) == {}
-    assert [b.kind for b in sender.sent] == ["staff", "manager"]
-    assert "Ayesha" in sender.sent[0].items[0].label and "4567" in sender.sent[0].items[0].label
-    assert "923001234567" not in sender.sent[0].items[0].label  # masked by default
+    kinds_loud = [(b.kind, b.loud) for b in sender.sent]
+    assert kinds_loud == [("staff", False), ("staff", False), ("staff", True), ("manager", True)]
+    first = sender.sent[0]
+    assert "Ayesha" in first.title and "4567" in first.title
+    assert "923001234567" not in first.title  # masked by default
+    assert first.preview.startswith("Assalam")  # the latest message, NOTIFY_WITH_TEXT on
+
+
+def test_on_it_stops_repeats_and_escalation_until_a_new_question(db, settings):
+    push(db, None, body=_inbound_only())
+    drain(db, settings)
+    sender = LogSender()
+    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=2)) == {"staff": 1}
+    conv = one(db, "select id from conversations")["id"]
+    db.execute("insert into acknowledgements (conversation_id, clerk_user_id, acked_at) values (%s, 'user_a', %s)",
+               (conv, T0 + timedelta(minutes=3)))
+    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=6)) == {}
+    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=30)) == {}  # no escalation either
+    push(db, "wa_meta_echo.json")  # answered at 3m...
+    push(db, None, body=_inbound_only(mid="wamid.NEXT", at=T0 + timedelta(minutes=40)))  # ...then a new question
+    drain(db, settings)
+    assert sla_tick(db, settings, sender, T0 + timedelta(minutes=42)) == {"staff": 1}  # the old On it does not cover it
+
+
+def test_repeats_off(db, settings):
+    from dataclasses import replace
+
+    s = replace(settings, repeat_every_seconds=0)
+    push(db, None, body=_inbound_only())
+    drain(db, s)
+    sender = LogSender()
+    assert sla_tick(db, s, sender, T0 + timedelta(minutes=2)) == {"staff": 1}
+    assert sla_tick(db, s, sender, T0 + timedelta(minutes=9)) == {}
 
 
 def test_reply_stops_alerts_and_a_new_question_starts_again(db, settings):
