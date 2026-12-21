@@ -25,7 +25,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import metrics, security, store, team
+from . import metrics, security, shop_settings, store, team
 from .alerts import AlertBatch
 from .clerk_auth import AuthError, ClerkVerifier, bearer, frontend_api
 from .config import Settings, load_dotenv
@@ -450,9 +450,9 @@ def update_me(person: Annotated[dict, Depends(current_person)], payload: Annotat
 @app.get("/api/summary")
 def summary(person: Annotated[dict, Depends(active_staff)], days: int = 7):
     days = days if days in (1, 7, 30, 90) else 7
-    s = SETTINGS
     now = store.utcnow()
     with db() as conn:
+        s = shop_settings.effective(conn, SETTINGS)
         waiting = metrics.waiting(conn, s, now)
         phones = {
             r["id"]: r["customer_phone"]
@@ -478,6 +478,11 @@ def summary(person: Annotated[dict, Depends(active_staff)], days: int = 7):
             "breached": w.breached,
             "alerted": list(w.alerted),
             "status": w.status,
+            "name": w.name,
+            "phone": w.phone,
+            "preview": w.preview,
+            "acked_by": w.acked_by,
+            "acked_at": w.acked_at,
             # Opens the chat in the WhatsApp (Business) app on the phone.
             "open_url": f"https://wa.me/{phone}" if phone else None,
         }
@@ -608,3 +613,8 @@ def service_worker():
 @app.get("/manifest.webmanifest")
 def manifest():
     return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+from . import web_more  # noqa: E402
+
+web_more.register(app, db, lambda: SETTINGS, active_staff, manager)

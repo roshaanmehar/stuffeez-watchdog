@@ -35,6 +35,7 @@ class WaitingRow:
     phone: str | None = None
     acked_by: str | None = None  # who tapped On it for this wait
     acked_at: datetime | None = None
+    name: str | None = None  # the name staff saved, or the customer's profile name
 
 
 WAITING_SQL = """
@@ -101,6 +102,7 @@ def waiting(conn: psycopg.Connection, settings: Settings, now: datetime) -> list
                 phone=r["customer_phone"],
                 acked_by=r["acked_by"],
                 acked_at=r["acked_at"],
+                name=r["saved_name"] or r["customer_name"],
             )
         )
     return out
