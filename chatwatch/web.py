@@ -220,8 +220,20 @@ def healthz():
         "quarantined": h["quarantined"],
         "signature_mode": SETTINGS.wa_signature_mode,
         "setup_missing": setup_missing(SETTINGS),
+        "instagram_missing": instagram_missing(SETTINGS),
     }
     return JSONResponse(body, status_code=200 if ago is not None and ago < 180 else 503)
+
+
+def instagram_missing(s: Settings) -> list[str]:
+    """Instagram is optional, so its settings are listed apart: names only."""
+    required = {
+        "IG_VERIFY_TOKEN": s.ig_verify_token,
+        "IG_APP_SECRETS": s.ig_app_secrets,
+        "IG_ACCOUNT_ID": s.ig_account_id,
+        "IG_ACCESS_TOKEN": s.ig_access_token,
+    }
+    return [name for name, value in required.items() if not value]
 
 
 # -- the staff app's API ------------------------------------------------------------
