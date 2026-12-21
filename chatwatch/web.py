@@ -250,6 +250,33 @@ def diag_instagram(authorization: Annotated[str | None, Header()] = None):
     return out
 
 
+@app.post("/api/diag/instagram/subscribe")
+def diag_instagram_subscribe(account: str, authorization: Annotated[str | None, Header()] = None):
+    """Subscribe an Instagram account (by its API id) to this app's webhook with
+    the deployed token, and say which accounts the token can see. For setting up
+    an account nobody is logged in to. Protected by CRON_SECRET."""
+    expected = f"Bearer {SETTINGS.cron_secret}"
+    if not SETTINGS.cron_secret or not secrets.compare_digest((authorization or "").encode(), expected.encode()):
+        raise HTTPException(401, "not allowed")
+    import httpx
+
+    s = SETTINGS
+    base = f"{s.ig_graph_base}/{s.ig_api_version}"
+    params = {"access_token": s.ig_access_token}
+    with httpx.Client(timeout=20) as c:
+        def show(r):
+            body = r.json() if r.content else {}
+            return {"status": r.status_code, "body": body if r.status_code == 200 else body.get("error", body)}
+
+        out = {
+            "account": show(c.get(f"{base}/{account}", params={**params, "fields": "id,username,name"})),
+            "subscribe": show(c.post(f"{base}/{account}/subscribed_apps",
+                                     params={**params, "subscribed_fields": "messages,message_reactions,messaging_postbacks"})),
+        }
+        out["subscribed_apps_after"] = show(c.get(f"{base}/{account}/subscribed_apps", params=params))
+    return out
+
+
 @app.get("/healthz")
 def healthz():
     try:
