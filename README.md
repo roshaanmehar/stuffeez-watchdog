@@ -111,7 +111,7 @@ are only the defaults.
 **On it** stops the repeats for everybody and shows who took the chat. Opening
 the chat in WhatsApp from the app counts as On it. Tapping a chat shows the
 whole conversation with the full number; pictures and voice notes play in the
-app when `YCLOUD_API_KEY` is set in Vercel. WhatsApp has no link to a single
+app (fetched from YCloud when tapped, not stored). WhatsApp has no link to a single
 message, so **Open in WhatsApp** opens the chat (in WhatsApp Business on Android).
 
 For alerts to ring through silent mode on Android: long-press an alert, tap the

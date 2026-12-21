@@ -78,6 +78,15 @@ def media_of(m: dict[str, Any]) -> tuple[str | None, str | None]:
     return None, None
 
 
+def media_link_of(m: dict[str, Any]) -> str | None:
+    """YCloud adds a signed download link to each media object; Meta's own payloads do not."""
+    t = m.get("type")
+    if t in MEDIA_TYPES and isinstance(m.get(t), dict):
+        link = m[t].get("link")
+        return link if isinstance(link, str) and link.startswith("https://") else None
+    return None
+
+
 def msg_type_of(m: dict[str, Any]) -> str:
     return str(m.get("type") or "unknown").lower()
 

@@ -87,7 +87,6 @@ class Settings:
     ig_verify_token: str
     ig_access_token: str  # optional: looks up a customer's @username for alerts
     ig_api_version: str
-    ycloud_api_key: str  # fetches voice notes and pictures for the chat screen
     ig_graph_base: str  # https://graph.facebook.com (Unified login) or https://graph.instagram.com
 
     # Shop hours and thresholds
@@ -146,7 +145,6 @@ class Settings:
             ig_verify_token=_get("IG_VERIFY_TOKEN"),
             ig_access_token=_get("IG_ACCESS_TOKEN"),
             ig_api_version=_get("IG_API_VERSION", "v27.0"),
-            ycloud_api_key=_get("YCLOUD_API_KEY"),
             ig_graph_base=_get("IG_GRAPH_BASE", "https://graph.facebook.com").rstrip("/"),
             business_tz=_get("BUSINESS_TZ", "Asia/Karachi"),
             business_hours_spec=_get("BUSINESS_HOURS", "mon-sun 10:00-22:00"),

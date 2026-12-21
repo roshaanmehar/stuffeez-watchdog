@@ -42,18 +42,32 @@ def test_chat_screen_shows_full_number_and_every_message(client, fake_clerk, db)
     assert d["conversation"]["phone"] == "923001234567" and d["conversation"]["name"] == "Ayesha"
     assert "+923001234567" in d["conversation"]["label"]  # the full number, for staff
     assert [m["msg_type"] for m in d["messages"]] == ["text", "image"]
-    assert d["messages"][0]["text"].startswith("Assalam") and d["messages"][1]["has_media"] is True
+    assert d["messages"][0]["text"].startswith("Assalam") and d["messages"][1]["has_media"] is False  # no signed link in this format
     assert client.get("/api/conversations/999999", headers=boss).status_code == 404
     assert client.get(f"/api/conversations/{cid}", headers=fake_clerk.auth("user_stranger")).status_code == 403
 
 
-def test_media_needs_the_ycloud_key(client, fake_clerk, db):
+def test_media_comes_from_the_signed_link_on_the_server(client, fake_clerk, db, monkeypatch):
+    import httpx
+
+    from chatwatch import web_more
+
     recent_chat(client)
     boss = fake_clerk.auth("user_boss")
     mid = db.execute("select id from messages where media_id is not null").fetchone()["id"]
-    assert client.get(f"/api/media/{mid}", headers=boss).status_code == 503
-    text_id = db.execute("select id from messages where media_id is null").fetchone()["id"]
-    assert client.get(f"/api/media/{text_id}", headers=boss).status_code == 404
+    assert client.get(f"/api/media/{mid}", headers=boss).status_code == 404  # Meta format: no link to fetch
+    link = "https://api.ycloud.com/v2/whatsapp/media/download/abc?sig=s&payload=p"
+    db.execute("update messages set media_url = %s where id = %s", (link, mid))
+    cid = db.execute("select conversation_id from messages where id = %s", (mid,)).fetchone()["conversation_id"]
+    msgs = client.get(f"/api/conversations/{cid}", headers=boss).json()["messages"]
+    assert [m["has_media"] for m in msgs] == [False, True] and "media_url" not in msgs[1]  # the link stays on the server
+    fetched = []
+    monkeypatch.setattr(web_more.httpx, "get", lambda url, **kw: fetched.append(url) or httpx.Response(200, content=b"JPEG", headers={"content-type": "image/jpeg"}))
+    r = client.get(f"/api/media/{mid}", headers=boss)
+    assert r.status_code == 200 and r.content == b"JPEG" and r.headers["content-type"] == "image/jpeg" and fetched == [link]
+    assert client.get(f"/api/media/{mid}", headers=fake_clerk.auth("user_stranger")).status_code == 403
+    db.execute("update messages set media_url = 'https://evil.example/x' where id = %s", (mid,))
+    assert client.get(f"/api/media/{mid}", headers=boss).status_code == 404  # only YCloud's own links
 
 
 def test_on_it_from_the_app_and_from_a_signed_notification_link(client, fake_clerk, db):

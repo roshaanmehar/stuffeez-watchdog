@@ -28,7 +28,7 @@ from typing import Any
 from ..models import HISTORY, LIVE, WHATSAPP, AccountEvent, ContactUpdate, NormalisedBatch, NormalisedMessage
 from ..waits import INBOUND, OUTBOUND
 from . import clip, digits, from_epoch, from_iso
-from .whatsapp_meta import URGENT_ACCOUNT_WORDS, customer_key, media_of, msg_type_of, text_of
+from .whatsapp_meta import URGENT_ACCOUNT_WORDS, customer_key, media_link_of, media_of, msg_type_of, text_of
 
 INBOUND_EVENTS = ("whatsapp.inbound_message.received",)
 ECHO_EVENTS = ("whatsapp.smb.message.echoes", "whatsapp.smb.message.created")
@@ -67,6 +67,7 @@ def _message(m: dict[str, Any], direction: str, origin: str, business_numbers: t
         customer_user_id=user_id,
         media_id=media_id,
         media_mime=media_mime,
+        media_url=media_link_of(m),
         reply_to_id=(m.get("context") or {}).get("id"),
     )
 

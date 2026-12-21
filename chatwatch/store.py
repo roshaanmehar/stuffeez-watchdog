@@ -171,12 +171,13 @@ def apply_batch(conn: psycopg.Connection, batch: NormalisedBatch, raw_event_id: 
         text = m.text if settings.store_message_text else None
         row = conn.execute(
             "insert into messages (conversation_id, channel, external_id, direction, sent_at, msg_type, text,"
-            " media_id, media_mime, reply_to_id, sent_via, origin, raw_event_id)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            " media_id, media_mime, media_url, reply_to_id, sent_via, origin, raw_event_id)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
             " on conflict (channel, external_id) do update set"
             # A history media follow-up re-sends a placeholder's wamid with the media.
             "   media_id = coalesce(messages.media_id, excluded.media_id),"
             "   media_mime = coalesce(messages.media_mime, excluded.media_mime),"
+            "   media_url = coalesce(messages.media_url, excluded.media_url),"
             "   text = coalesce(messages.text, excluded.text)"
             " returning (xmax = 0) as inserted",
             (
@@ -189,6 +190,7 @@ def apply_batch(conn: psycopg.Connection, batch: NormalisedBatch, raw_event_id: 
                 text,
                 m.media_id,
                 m.media_mime,
+                m.media_url,
                 m.reply_to_id,
                 "app" if m.direction == OUTBOUND else None,
                 m.origin,

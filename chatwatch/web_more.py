@@ -40,7 +40,7 @@ def register(app, db, settings_fn, active_staff, manager) -> None:
             if c is None:
                 raise HTTPException(404, "That chat is not here any more.")
             rows = conn.execute(
-                "select id, direction, sent_at, msg_type, text, media_id is not null as has_media, media_mime,"
+                "select id, direction, sent_at, msg_type, text, media_url is not null as has_media, media_mime,"
                 " reply_to_id, origin, external_id from messages where conversation_id = %s"
                 " order by sent_at desc, id desc limit 300",
                 (conversation_id,),
@@ -65,25 +65,21 @@ def register(app, db, settings_fn, active_staff, manager) -> None:
                 "acked": [dict(a) for a in acks if waiting_since and a["acked_at"] >= waiting_since],
             },
             "messages": [dict(r) for r in reversed(rows)],
-            "media_available": bool(s.ycloud_api_key),
+            "media_available": True,
         }
 
     @app.get("/api/media/{message_id}")
     def media(message_id: int, person: Annotated[dict, Depends(active_staff)]):
-        """A WhatsApp voice note, picture, video or document, fetched from YCloud
-        with the server's key. The phone never sees the key."""
+        """A WhatsApp voice note, picture, video or document, fetched from YCloud's
+        signed link on the server. The phone never sees the link."""
         with db() as conn:
-            row = conn.execute("select channel, media_id, media_mime from messages where id = %s", (message_id,)).fetchone()
-        if row is None or not row["media_id"] or row["channel"] != "whatsapp":
+            row = conn.execute("select channel, media_url, media_mime from messages where id = %s", (message_id,)).fetchone()
+        if row is None or not row["media_url"] or not row["media_url"].startswith("https://api.ycloud.com/"):
             raise HTTPException(404, "This file is not stored here. Open the chat in WhatsApp to see it.")
-        if not settings_fn().ycloud_api_key:
-            raise HTTPException(503, "Set YCLOUD_API_KEY in Vercel to show files here.")
-        r = httpx.get(
-            f"https://api.ycloud.com/v2/whatsapp/media/download/{row['media_id']}",
-            headers={"X-API-Key": settings_fn().ycloud_api_key},
-            timeout=20,
-            follow_redirects=True,
-        )
+        try:
+            r = httpx.get(row["media_url"], timeout=20, follow_redirects=True)
+        except httpx.HTTPError:
+            raise HTTPException(502, "WhatsApp's file server did not answer. Try again.")
         if r.status_code != 200:
             raise HTTPException(404, "WhatsApp no longer has this file. Open the chat in WhatsApp to see it.")
         if len(r.content) > 4_000_000:

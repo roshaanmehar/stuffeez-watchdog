@@ -133,6 +133,20 @@ def test_ycloud_inbound_echo_history_and_account():
     assert removed.urgent
 
 
+def test_ycloud_keeps_the_signed_media_link():
+    link = "https://api.ycloud.com/v2/whatsapp/media/download/123?sig=abc&payload=xyz"
+    event = {
+        "type": "whatsapp.inbound_message.received",
+        "whatsappInboundMessage": {
+            "wamid": "wamid.PIC", "from": "+923001234567", "to": "+923000000001",
+            "sendTime": "2026-12-21T05:00:00.000Z", "type": "audio",
+            "audio": {"id": "123", "mime_type": "audio/ogg; codecs=opus", "link": link},
+        },
+    }
+    (m,) = whatsapp_ycloud.normalise(event, business_numbers=("923000000001",)).messages
+    assert (m.msg_type, m.media_id, m.media_url) == ("audio", "123", link)
+
+
 def test_ycloud_unknown_event_is_ignored():
     assert whatsapp_ycloud.normalise({"type": "whatsapp.message.updated"}).ignored == 1
 

@@ -30,6 +30,7 @@ class NormalisedMessage:
     customer_user_id: str | None = None  # WhatsApp BSUID when the payload has it
     media_id: str | None = None
     media_mime: str | None = None
+    media_url: str | None = None  # YCloud's signed download link; server-side only
     reply_to_id: str | None = None
 
 
