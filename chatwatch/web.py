@@ -203,6 +203,47 @@ def setup_missing(s: Settings) -> list[str]:
     return missing
 
 
+@app.get("/api/diag/instagram")
+def diag_instagram(authorization: Annotated[str | None, Header()] = None):
+    """What Meta says about the Instagram connection, using the deployed token:
+    the account, its webhook subscription, and whether the Conversations API sees
+    any chats. Protected by CRON_SECRET; returns no message text."""
+    expected = f"Bearer {SETTINGS.cron_secret}"
+    if not SETTINGS.cron_secret or not secrets.compare_digest((authorization or "").encode(), expected.encode()):
+        raise HTTPException(401, "not allowed")
+    import httpx
+
+    s = SETTINGS
+    if not s.ig_access_token:
+        return {"error": "IG_ACCESS_TOKEN is not set"}
+
+    def get(client, path, **params):
+        r = client.get(f"{s.ig_graph_base}/{s.ig_api_version}/{path}", params={**params, "access_token": s.ig_access_token})
+        body = r.json() if r.content else {}
+        return {"status": r.status_code, "body": body if r.status_code == 200 else body.get("error", body)}
+
+    with httpx.Client(timeout=15) as c:
+        out = {
+            "configured_account_id": s.ig_account_id,
+            "token_owner": get(c, "me", fields="id,name"),
+            "account": get(c, s.ig_account_id, fields="id,username,name") if s.ig_account_id else None,
+            "subscribed_apps": get(c, f"{s.ig_account_id}/subscribed_apps") if s.ig_account_id else None,
+        }
+        conv = get(c, f"{s.ig_account_id}/conversations", platform="instagram", fields="id,updated_time,participants")
+        if conv["status"] == 200:
+            data = conv["body"].get("data", [])
+            conv["body"] = {
+                "count": len(data),
+                "latest": [
+                    {"updated_time": d.get("updated_time"),
+                     "participants": [p.get("username") for p in (d.get("participants") or {}).get("data", [])]}
+                    for d in data[:5]
+                ],
+            }
+        out["conversations"] = conv
+    return out
+
+
 @app.get("/healthz")
 def healthz():
     try:
