@@ -174,8 +174,12 @@ def cron_tick(authorization: Annotated[str | None, Header()] = None):
     expected = f"Bearer {SETTINGS.cron_secret}"
     if not SETTINGS.cron_secret or not secrets.compare_digest((authorization or "").encode(), expected.encode()):
         raise HTTPException(401, "not the scheduler")
-    with db() as conn:
-        result = tick(conn, SETTINGS)
+    import httpx
+
+    # The Instagram part of the tick (inbox poll, usernames) only runs when it
+    # is handed a client: without one it was silently skipped on every tick.
+    with db() as conn, httpx.Client(timeout=15) as http:
+        result = tick(conn, SETTINGS, http=http)
     log.info("tick: %s", result)
     return result
 

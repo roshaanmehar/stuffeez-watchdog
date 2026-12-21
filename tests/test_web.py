@@ -133,6 +133,17 @@ def test_cron_needs_the_secret_and_reports_its_work(client, db):
     assert client.get("/healthz").status_code == 200  # the tick beat
 
 
+def test_the_cron_runs_the_instagram_part_of_the_tick(client, monkeypatch):
+    # It was skipped on every production tick because no web client was passed.
+    from chatwatch import worker
+
+    seen = []
+    monkeypatch.setattr(worker, "tick", lambda conn, settings, http=None, **kw: seen.append(http) or {"retried": 0, "alerts": {}, "purged": {}})
+    monkeypatch.setattr(web, "tick", worker.tick)
+    assert client.get("/api/cron/tick", headers={"Authorization": "Bearer cron-secret"}).status_code == 200
+    assert len(seen) == 1 and seen[0] is not None
+
+
 def test_health_is_503_before_any_tick(client):
     assert client.get("/healthz").status_code == 503
 
