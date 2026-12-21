@@ -222,8 +222,14 @@ def diag_instagram(authorization: Annotated[str | None, Header()] = None):
         body = r.json() if r.content else {}
         return {"status": r.status_code, "body": body if r.status_code == 200 else body.get("error", body)}
 
+    tok = s.ig_access_token
     with httpx.Client(timeout=15) as c:
+        ig = c.get(f"https://graph.instagram.com/{s.ig_api_version}/me", params={"fields": "user_id,username", "access_token": tok})
         out = {
+            # The kind of token, not the token: IGAA... is an Instagram user
+            # token (graph.instagram.com), EAA... a Facebook/system-user one.
+            "token_shape": {"starts_with": tok[:4], "length": len(tok), "has_whitespace": any(ch.isspace() for ch in tok)},
+            "as_instagram_token": {"status": ig.status_code, "body": ig.json() if ig.status_code == 200 else (ig.json() if ig.content else {}).get("error")},
             "configured_account_id": s.ig_account_id,
             "token_owner": get(c, "me", fields="id,name"),
             "account": get(c, s.ig_account_id, fields="id,username,name") if s.ig_account_id else None,
