@@ -228,7 +228,16 @@ def diag_instagram(authorization: Annotated[str | None, Header()] = None):
         out = {
             # The kind of token, not the token: IGAA... is an Instagram user
             # token (graph.instagram.com), EAA... a Facebook/system-user one.
-            "token_shape": {"starts_with": tok[:4], "length": len(tok), "has_whitespace": any(ch.isspace() for ch in tok)},
+            "token_shape": {
+                "starts_with": tok[:4],
+                "length": len(tok),
+                "has_whitespace": any(ch.isspace() for ch in tok),
+                # Changes whenever the token does, without showing it.
+                "fingerprint": hashlib.sha256(tok.encode()).hexdigest()[:10],
+                # Meta tokens are plain letters and digits; anything else
+                # (a zero-width space, a quote, an ellipsis) breaks them.
+                "unusual_characters": sorted({f"U+{ord(ch):04X} at {i}" for i, ch in enumerate(tok) if not ch.isascii() or not ch.isalnum()})[:10],
+            },
             "as_instagram_token": {"status": ig.status_code, "body": ig.json() if ig.status_code == 200 else (ig.json() if ig.content else {}).get("error")},
             "configured_account_id": s.ig_account_id,
             "token_owner": get(c, "me", fields="id,name"),
