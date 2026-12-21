@@ -101,9 +101,22 @@ afterwards in the Supabase table editor if you like.
 ### 6. Staff
 Each person opens the link, installs it, signs in with their Stuffeez account
 and types their name. They wait as *pending* until a manager approves them in
-**Team** (as staff or manager). Then **Me → Turn on** alerts. Staff get the
-2-minute alert; managers get the 10-minute escalation, the opening summary and
-connection problems.
+**Team** (as staff or manager). Then **Settings → Turn on alerts**. Staff get the
+2-minute alert, again every 3 minutes until somebody taps **On it** (on the
+notification or in the app), loud from 8 minutes; managers get the 10-minute
+escalation, the opening summary and connection problems. Managers change the
+timings, opening hours and holidays in **Settings**; the environment variables
+are only the defaults.
+
+**On it** stops the repeats for everybody and shows who took the chat. Opening
+the chat in WhatsApp from the app counts as On it. Tapping a chat shows the
+whole conversation with the full number; pictures and voice notes play in the
+app when `YCLOUD_API_KEY` is set in Vercel. WhatsApp has no link to a single
+message, so **Open in WhatsApp** opens the chat (in WhatsApp Business on Android).
+
+For alerts to ring through silent mode on Android: long-press an alert, tap the
+settings icon, and turn on *Override Do Not Disturb* with a loud sound. A web
+app cannot pick its own ringtone; a real siren needs the native app (later).
 
 ## Test plan with the test number
 
@@ -111,8 +124,9 @@ connection problems.
 |---|---|---|
 | 1 | Connect the number, share history | Health shows history %; **Numbers → Before the watchdog** fills |
 | 2 | From another phone, send "hi" | It appears under **Waiting** within seconds |
-| 3 | Wait past 2 min (open hours) | One staff notification; no repeat |
-| 4 | Wait past 10 min | One manager notification |
+| 3 | Wait past 2 min (open hours) | A staff notification with the message; again at 5 and 8 min (8 is loud) |
+| 3a | Tap **On it** on the notification | The repeats stop; the app shows who is on it |
+| 4 | Wait past 10 min, nobody on it | One manager notification |
 | 5 | Reply from the Business app | The chat leaves **Waiting**; its response time is counted |
 | 6 | Customer sends 3 messages, staff answer with 2 | One wait, from the first message to the first reply |
 | 7 | Reply from WhatsApp Web (linked device) | Counts as answered |

@@ -77,6 +77,7 @@
 </header>
 
 <main>
+  <div id="alarm" role="alert" hidden></div>
   <section id="waiting" class="screen" hidden>
     <div id="banners" class="list"></div>
     <div id="nudge" class="card" hidden>
@@ -95,16 +96,7 @@
 
   <section id="stats" class="screen" hidden>
     <div class="segmented" id="range" role="group" aria-label="Period"></div>
-    <div class="list" id="stat-cards"></div>
-    <div class="card">
-      <div class="head"><h3>Per day</h3></div>
-      <div class="scroll"><table id="daily"></table></div>
-    </div>
-    <div class="card" id="baseline"></div>
-    <div class="card">
-      <div class="head"><h3>Connection</h3></div>
-      <dl class="body" id="health" style="margin:0"></dl>
-    </div>
+    <div class="list" id="numbers-body"></div>
   </section>
 
   <section id="team" class="screen" hidden>
@@ -126,8 +118,15 @@
           <button class="btn ghost" data-push="off" id="push-off">Turn off</button>
         </div>
         <span id="ios-hint" class="small muted" hidden>On iPhone, tap Share, then Add to Home Screen. Open Chats from the home screen and turn alerts on there.</span>
+        <div class="setting">
+          <div class="what"><label for="sound">Sound the alarm while Chats is open</label>
+            <p class="hint">A chime when a chat goes over the alert time, and a loud alarm once it has waited too long.</p></div>
+          <div class="how"><input type="checkbox" role="switch" class="switch" id="sound"></div>
+        </div>
+        <p class="hint" style="margin:0">To make alerts ring through silent mode on Android: long-press an alert, tap the settings icon, and turn on Override Do Not Disturb with a loud sound.</p>
       </div>
     </div>
+    <div id="shop-settings" class="list"></div>
     <div class="card">
       <div class="head"><h3>Appearance</h3></div>
       <div class="body"><div class="segmented" id="appearance" role="group" aria-label="Appearance">
@@ -143,8 +142,21 @@
   <button data-tab="waiting" class="on" data-icon="chat">Waiting</button>
   <button data-tab="stats" data-icon="chart">Numbers</button>
   <button data-tab="team" data-icon="team" data-manager hidden>Team</button>
-  <button data-tab="settings" data-icon="user">Me</button>
+  <button data-tab="settings" data-icon="gear">Settings</button>
 </nav>
+
+<!-- One chat, over the whole app: what the customer wrote, pictures and voice
+     notes, and the ways to answer. Android's back button closes it. -->
+<section id="chatview" class="chatview" hidden aria-labelledby="chat-name">
+  <header class="chatbar">
+    <button class="btn ghost icon" id="chat-back" aria-label="Back to the list"></button>
+    <span class="avatar md" id="chat-avatar" aria-hidden="true"></span>
+    <div class="who"><div class="name" id="chat-name"></div><div class="sub" id="chat-sub"></div></div>
+  </header>
+  <div id="chat-status" class="chatstatus"></div>
+  <div class="thread" id="chat-thread"></div>
+  <footer class="chatfoot" id="chat-foot"></footer>
+</section>
 
 <div id="toast" class="toast rail" role="status" hidden><span class="text"></span></div>
 </body>

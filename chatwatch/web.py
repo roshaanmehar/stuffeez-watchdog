@@ -106,7 +106,7 @@ async def _accept(body: bytes, channel: str, provider: str, authorised: bool) ->
         with db() as conn:
             event_id = store.insert_raw_event(conn, channel, provider, payload)
             try:
-                store.process_next(conn, SETTINGS, event_id=event_id)
+                store.process_next(conn, shop_settings.effective(conn, SETTINGS), event_id=event_id)
             except Exception as exc:  # noqa: BLE001 — stored; the cron tick retries it
                 log.error("raw event %s stored but not processed yet: %s", event_id, type(exc).__name__)
             return event_id
@@ -454,19 +454,13 @@ def summary(person: Annotated[dict, Depends(active_staff)], days: int = 7):
     with db() as conn:
         s = shop_settings.effective(conn, SETTINGS)
         waiting = metrics.waiting(conn, s, now)
-        phones = {
-            r["id"]: r["customer_phone"]
-            for r in conn.execute(
-                "select id, customer_phone from conversations where state = 'waiting' and channel = 'whatsapp'"
-            )
-        }
         stats = metrics.response_stats(conn, s, now - timedelta(days=days), now, "live")
         baseline = metrics.response_stats(conn, s, now - timedelta(days=3650), now, "history")
         daily = metrics.daily(conn, s, now, days=max(days, 7))
         health = metrics.health(conn)
 
     def row(w):
-        phone = phones.get(w.conversation_id)
+        phone = w.phone if w.channel == "whatsapp" else None
         return {
             "conversation_id": w.conversation_id,
             "channel": w.channel,
@@ -490,7 +484,12 @@ def summary(person: Annotated[dict, Depends(active_staff)], days: int = 7):
     return {
         "generated_at": now,
         "days": days,
-        "thresholds": {"staff_seconds": s.sla_staff_seconds, "manager_seconds": s.sla_manager_seconds},
+        "thresholds": {
+            "staff_seconds": s.sla_staff_seconds,
+            "manager_seconds": s.sla_manager_seconds,
+            "repeat_every_seconds": s.repeat_every_seconds,
+            "loud_after_seconds": s.loud_after_seconds,
+        },
         "waiting": [row(w) for w in waiting if w.status == "live"],
         "given_up": [row(w) for w in waiting if w.status != "live"][:50],
         "response_times": stats,
@@ -514,7 +513,7 @@ def summary(person: Annotated[dict, Depends(active_staff)], days: int = 7):
 @app.post("/api/conversations/{conversation_id}/dismiss")
 def dismiss(conversation_id: int, person: Annotated[dict, Depends(active_staff)]):
     with db() as conn:
-        done = store.dismiss(conn, conversation_id, SETTINGS.hours)
+        done = store.dismiss(conn, conversation_id, shop_settings.effective(conn, SETTINGS).hours)
     log.info("conversation %s marked handled by %s: %s", conversation_id, person["clerk_user_id"], done)
     return {"dismissed": done}
 
