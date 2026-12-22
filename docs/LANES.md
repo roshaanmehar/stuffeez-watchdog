@@ -93,9 +93,12 @@ into an order, and how long they waited.
 - **Instagram:** the API gives the text of only the latest 20 messages per
   chat. The full history is the account's "Download your information" export
   (Messages, JSON); build the importer for that format.
-- **WhatsApp:** the history since July is in Texnity (one partner per number,
-  so only Texnity got the shared history). Find out whether its API or an
-  export can give it to us.
+- **WhatsApp:** Roshaan wants WhatsApp data too. The history since July is in
+  Texnity (one partner per number, so only Texnity got the shared history);
+  Roshaan is asking Texnity for an export or API access himself. If the number
+  ever moves from Texnity to YCloud, Meta shares up to 6 months of chat
+  history at connection (it worked on the test number: 2,839 history events).
+  From lane 1's Texnity webhooks on, every new message is captured anyway.
 - **Analysis** with OpenAI (not Claude): per chat, the intent (price, stock,
   order status, complaint, return …), mood, whether it led to an order, the
   wait; and the most common questions, which become lane 3's answer bank.
@@ -111,12 +114,21 @@ wants to learn.
 
 ## Lane 3: Replies
 
-Help staff answer faster, and later answer some questions automatically.
+The goal (Roshaan, 2026-12-23): AI replies to each customer on Instagram and
+WhatsApp on the shop's behalf. This ends the first brief's rule that nothing
+sends messages to customers, so nothing goes live without Roshaan's sign-off.
 
-- **First version: suggested replies.** In the chat screen, a draft reply staff
-  check and send themselves. Nothing goes to a customer automatically; the
-  brief's rule that nothing sends messages to customers stands until Roshaan
-  ends it.
+- **Rollout to agree with Roshaan:** what the AI may answer and when it hands
+  over to staff (complaints, returns, anything uncertain), languages (Urdu,
+  Roman Urdu, English), and stages such as shadow mode (it writes what it
+  would send, nobody receives it), then automatic replies for narrow questions,
+  then wider.
+- **Cost of sending:** Instagram replies through the API are free. Every
+  WhatsApp reply sent through an API is a service message: 1,000 a month free
+  per number, then $0.015 each (since 2026-10-01; the shop used its 1,000 in
+  November). Replies typed in the WhatsApp Business app are free, so a draft
+  opened in the app with the text filled in costs nothing. Estimate the
+  monthly cost of each option before building.
 - **Order status** from Shopify, with a separate read-only token (a Stuffeez
   custom app with order read access; not serp's, the watchdog stays separate
   from serp apart from sign-in).
@@ -126,5 +138,19 @@ Help staff answer faster, and later answer some questions automatically.
   bots, not general-purpose chatbots.
 
 Waiting on Roshaan: the OpenAI key; the Shopify token; the shop's delivery,
-returns and pricing rules, so drafts are right. Depends on lane 1 for WhatsApp
-through Texnity and, later, on lane 2's answer bank.
+returns and pricing rules, so replies are right; Texnity's answer on sending
+through its API. Depends on lane 1 for WhatsApp through Texnity and, later, on
+lane 2's answer bank.
+
+## Costs, measured 2026-12-23
+
+Roshaan wants running costs cut as far as possible. Today: Texnity Lite $20 a
+month (templates and Shopify only, no inbox); Meta about $13 a month (877 paid
+utility templates and 13 paid service messages in November at $0.015);
+Instagram $0; the watchdog used $0.97 of Vercel's included credit from 4 to 22
+December and 13 MB of Supabase Free's 500 MB. Any lane that adds a running
+cost says how much before building it. In particular: lane 1's faster clock
+must not call Vercel every few seconds (check due alerts in the database and
+call the app only when one is due); lane 2 uses the cheapest model that passes
+a quality check on a sample, through OpenAI's Batch API at half price; lane 3
+counts WhatsApp API replies against the 1,000 free a month.
