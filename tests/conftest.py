@@ -2,6 +2,7 @@ import base64
 import os
 import time
 from dataclasses import replace
+from pathlib import Path
 
 # Before anything imports chatwatch.web: a developer's real .env (with the
 # production Supabase URL) must never reach a test.
@@ -15,7 +16,22 @@ from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
 from chatwatch.config import Settings  # noqa: E402
 from chatwatch.db import connect, migrate  # noqa: E402
 
-TEST_DB = os.environ.get("TEST_DATABASE_URL", "postgresql://chatwatch:chatwatch@127.0.0.1:5434/chatwatch_test")
+def _test_db_url() -> str:
+    """TEST_DATABASE_URL, else the one in this checkout's git-ignored .env.test
+    (each lane worktree has its own database, so three suites can run at once
+    without wiping each other), else the shared default."""
+    if os.environ.get("TEST_DATABASE_URL"):
+        return os.environ["TEST_DATABASE_URL"]
+    lane_file = Path(__file__).resolve().parent.parent / ".env.test"
+    if lane_file.exists():
+        for line in lane_file.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "TEST_DATABASE_URL" and value.strip():
+                return value.strip()
+    return "postgresql://chatwatch:chatwatch@127.0.0.1:5434/chatwatch_test"
+
+
+TEST_DB = _test_db_url()
 
 FAKE_FAPI = "clerk.example.test"
 FAKE_PK = "pk_test_" + base64.b64encode((FAKE_FAPI + "$").encode()).decode().rstrip("=")
