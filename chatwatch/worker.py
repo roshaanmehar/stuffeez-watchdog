@@ -262,7 +262,7 @@ def tick(
     while time.monotonic() - started < budget_seconds and store.process_next(conn, settings):
         retried += 1
     sent = sla_tick(conn, settings, sender or make_sender(settings, conn), now)
-    fastclock.refresh(conn, settings, now)  # when the database's 10-second clock should call next
+    fastclock.nudge(conn, settings, now, only_earlier=False)  # when the database's 10-second clock should call next
     purged = store.purge(conn, settings, now) if _due(conn, "last_purge_at", timedelta(hours=6), now) else {}
     if settings.ig_access_token and http is not None:
         try:

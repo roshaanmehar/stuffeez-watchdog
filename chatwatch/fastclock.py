@@ -125,12 +125,12 @@ def refresh(conn: psycopg.Connection, settings, now: datetime | None = None, onl
     return due
 
 
-def nudge(conn: psycopg.Connection, settings) -> None:
-    """After messages change who is waiting. Never lets a failure here stop a
-    message being stored: the minute tick is still there."""
+def nudge(conn: psycopg.Connection, settings, now: datetime | None = None, only_earlier: bool = True) -> None:
+    """refresh() that never lets a failure here stop what called it (a message
+    being stored, the minute tick): the minute tick still sends everything."""
     try:
         with conn.transaction():
-            refresh(conn, settings, only_earlier=True)
+            refresh(conn, settings, now, only_earlier=only_earlier)
     except Exception as exc:  # noqa: BLE001
         log.error("could not update the alert clock: %s", type(exc).__name__)
 

@@ -259,3 +259,17 @@ def test_deliveries_and_receipts_go_with_the_alerts(db, settings):
     receipt(db, deliveries_rows(db)[0]["delivery_key"], "shown", T0 + timedelta(seconds=2))
     done = store.purge(db, settings, T0 + timedelta(days=settings.message_retention_days + 1))
     assert (done["alert_deliveries"], done["alert_receipts"]) == (1, 1)
+
+
+def test_without_the_timings_table_the_alert_still_counts_as_sent(db, settings):
+    """Deployed before migration 011: the timing is lost, the alert is not
+    sent again every minute."""
+    add(db, "s1")
+    db.execute("drop table alert_receipts; drop table alert_deliveries")
+    store.kv_set(db, "last_purge_at", T0.isoformat())  # the sweep is not what this is about
+    s = replace(settings, alerts_enabled=True)
+    payload = json.loads((Path(__file__).parent / "fixtures" / "wa_meta_inbound.json").read_text(encoding="utf-8"))
+    store.insert_raw_event(db, "whatsapp", "360dialog", payload)
+    at = T0 + timedelta(minutes=2, seconds=5)
+    assert tick(db, s, now=at, sender=sender(db, Recorder(), at=at))["alerts"] == {"staff": 1}
+    assert tick(db, s, now=at + timedelta(seconds=60), sender=sender(db, Recorder()))["alerts"] == {}

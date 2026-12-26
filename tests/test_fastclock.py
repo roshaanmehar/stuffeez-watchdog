@@ -218,3 +218,13 @@ def test_phones_are_sent_to_at_once(db):
     assert n == 4 and took < 1.5, took  # one after another would take 2 seconds
     assert db.execute("select count(*) as n from push_subscriptions where last_success_at is not null").fetchone()["n"] == 4
     assert db.execute("select count(*) as n from alert_deliveries").fetchone()["n"] == 4
+
+
+@pytest.mark.db
+def test_without_the_clock_table_the_minute_tick_still_runs(db, settings):
+    inbound(db)
+    db.execute("drop table alert_clock")
+    assert store.process_next(db, settings)  # the message is stored all the same
+    result = tick(db, settings, now=T0 + timedelta(minutes=2, seconds=3))
+    assert result["alerts"] == {"staff": 1}
+    assert db.execute("select count(*) as n from worker_heartbeat").fetchone()["n"] == 1

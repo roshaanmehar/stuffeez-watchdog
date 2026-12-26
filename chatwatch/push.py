@@ -107,7 +107,11 @@ class WebPushSender:
             for (s, key, _), a in zip(jobs, attempts)
         ]
         if self.ack_secret:  # without it no receipt can come back, and every alert would look missed
-            deliveries.record(self.conn, self.sent)  # before a gone subscription is deleted below
+            try:
+                with self.conn.transaction():  # a savepoint: the timing is lost, never the alert
+                    deliveries.record(self.conn, self.sent)  # before a gone subscription is deleted below
+            except psycopg.Error as exc:
+                log.error("alert timings not recorded: %s", type(exc).__name__)
         delivered = 0
         for (s, _, _), a in zip(jobs, attempts):
             if a.error is None:
