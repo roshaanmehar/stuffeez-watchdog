@@ -137,7 +137,10 @@ window.AlertsMore = (() => {
       ${d.phones.length
         ? `<div class="body" style="padding-top:2px;padding-bottom:2px">${rows}</div>`
         : '<div class="body muted">No alerts sent in this period. A test alert from Settings counts.</div>'}
-      <div class="foot meta muted">From the server sending an alert to the phone reporting it on screen, by our clock. Missed means not shown after 10 minutes, refused by the push service, or blocked on the phone.</div></div>`;
+      <div class="foot meta muted">From the server sending an alert to the phone reporting it on screen, by our clock. Missed means not shown after 10 minutes, refused by the push service, or blocked on the phone.
+        ${d.clock && d.clock.last_run_at
+          ? `The 10-second alert clock last ran at ${time(d.clock.last_run_at)}${d.clock.due_at ? `; the next alert is due at ${time(d.clock.due_at)}` : ""}.`
+          : "The 10-second alert clock has not run yet, so alerts come from the once-a-minute check."}</div></div>`;
   }
 
   // -- Settings: a test alert, timed ------------------------------------------------------------

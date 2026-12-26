@@ -118,6 +118,8 @@ class Settings:
 
     # Vercel Cron calls /api/cron/tick with "Authorization: Bearer <CRON_SECRET>"
     cron_secret: str
+    # The database's 10-second clock calls /api/cron/alerts with this (chatwatch/fastclock.py)
+    alerts_poke_secret: str
 
     # Personal data
     store_message_text: bool
@@ -169,6 +171,7 @@ class Settings:
             clerk_authorized_parties=tuple(p.rstrip("/") for p in _list("CLERK_AUTHORIZED_PARTIES")),
             manager_clerk_ids=_list("MANAGER_CLERK_IDS"),
             cron_secret=_get("CRON_SECRET"),
+            alerts_poke_secret=_get("ALERTS_POKE_SECRET"),
             store_message_text=_bool("STORE_MESSAGE_TEXT", True),
             message_text_retention_days=_int("MESSAGE_TEXT_RETENTION_DAYS", 180),
             raw_event_retention_days=_int("RAW_EVENT_RETENTION_DAYS", 30),

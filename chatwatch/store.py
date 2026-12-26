@@ -12,7 +12,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import ig_dedupe
+from . import fastclock, ig_dedupe
 from .business_hours import BusinessHours
 from .config import Settings
 from .models import INSTAGRAM, WHATSAPP, NormalisedBatch, NormalisedMessage
@@ -223,6 +223,8 @@ def apply_batch(conn: psycopg.Connection, batch: NormalisedBatch, raw_event_id: 
 
     for conv_id in sorted(affected):
         recompute(conn, conv_id, settings.hours)
+    if affected:
+        fastclock.nudge(conn, settings)  # a new wait's first alert, for the 10-second clock
     return affected
 
 

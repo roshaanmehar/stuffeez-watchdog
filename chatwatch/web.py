@@ -629,3 +629,7 @@ texnity.register(app, db, lambda: SETTINGS, manager)
 from . import web_speed  # noqa: E402
 
 web_speed.register(app, db, lambda: SETTINGS, active_staff, manager)
+
+from . import fastclock  # noqa: E402
+
+fastclock.register(app, db, lambda: SETTINGS)

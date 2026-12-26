@@ -223,7 +223,9 @@ def test_slow_phones_are_told_why(db):
 def test_only_managers_see_the_speed_view(client, fake_clerk):
     assert client.get("/api/speed", headers=fake_clerk.auth("user_a")).status_code == 403
     r = client.get("/api/speed", headers=fake_clerk.auth("user_boss"))
-    assert r.status_code == 200 and r.json() == {"days": 7, "phones": []}
+    d = r.json()
+    assert r.status_code == 200 and (d["days"], d["phones"]) == (7, [])
+    assert d["clock"] == {"due_at": None, "poked_at": None, "last_run_at": None}
 
 
 # -- the timed test alert ---------------------------------------------------------------------------

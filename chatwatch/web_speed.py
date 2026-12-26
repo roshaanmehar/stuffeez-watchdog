@@ -12,7 +12,7 @@ from typing import Annotated
 from fastapi import Body, Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 
-from . import deliveries, store
+from . import deliveries, fastclock, store
 from .alerts import AlertBatch
 from .push import WebPushSender
 
@@ -50,7 +50,8 @@ def register(app, db, settings_fn, active_staff, manager) -> None:
         days = days if days in (1, 7, 30) else 7
         now = store.utcnow()
         with db() as conn:
-            return {"days": days, "phones": deliveries.speed(conn, now - timedelta(days=days), now)}
+            return {"days": days, "phones": deliveries.speed(conn, now - timedelta(days=days), now),
+                    "clock": fastclock.status(conn)}
 
     @app.post("/api/alerts/test")
     def test_alert(person: Annotated[dict, Depends(active_staff)], payload: Annotated[dict, Body()] = None):

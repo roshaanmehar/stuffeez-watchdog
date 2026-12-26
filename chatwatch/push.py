@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -25,6 +26,9 @@ from . import deliveries
 from .alerts import AUDIENCE, STAFF, TTL_SECONDS, AlertBatch, AlertSender, LogSender, notification
 
 log = logging.getLogger(__name__)
+
+PARALLEL = 8  # phones sent to at once: a slow push service no longer holds up the rest
+PUSH_TIMEOUT = 6  # seconds one push service may take
 
 
 def _subscriptions(conn: psycopg.Connection, roles: tuple[str, ...], clerk_user_id: str | None = None,
@@ -90,7 +94,9 @@ class WebPushSender:
                 # The phone reports back when it shows the alert and when it is tapped.
                 payload = {**payload, "receipt_url": deliveries.receipt_url(self.ack_secret, key)}
             jobs.append((s, key, payload))
-        attempts = [self._push(send, s, payload, batch.kind) for s, _, payload in jobs]
+        # All phones at once; the database is only touched afterwards, from this thread.
+        with ThreadPoolExecutor(max_workers=min(PARALLEL, len(jobs))) as pool:
+            attempts = list(pool.map(lambda job: self._push(send, job[0], job[2], batch.kind), jobs))
 
         self.sent = [
             deliveries.Delivery(
@@ -135,7 +141,7 @@ class WebPushSender:
                 vapid_claims={"sub": self.vapid_subject},  # a new dict each time: pywebpush adds to it
                 ttl=TTL_SECONDS.get(kind, 600),
                 headers={"Urgency": "high"},
-                timeout=10,
+                timeout=PUSH_TIMEOUT,
             )
             return Attempt(sent_at, took(), getattr(response, "status_code", None) or 201, None)
         except WebPushException as exc:
