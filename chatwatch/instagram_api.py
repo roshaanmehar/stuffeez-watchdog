@@ -8,9 +8,10 @@ with no IG_ACCESS_TOKEN nothing here runs and webhooks still work.
 * Conversations poll (IG_POLL_SECONDS > 0, experimental): a safety net for
   DMs whose webhook never came. Reports from 2026 say that with Standard Access
   webhooks arrive only for people with a role on the app, while the
-  Conversations API still returns the message. Message ids from this API are
-  assumed to equal webhook mids, so a message seen both ways is stored once —
-  UNVERIFIED until the spare-account test.
+  Conversations API still returns the message. Message ids from this API turned
+  out to differ from webhook mids, so a message seen both ways was stored
+  twice; chatwatch/ig_dedupe pairs the two copies, and the poll keeps only
+  messages newer than its last run.
 """
 
 from __future__ import annotations
@@ -136,6 +137,8 @@ def normalise_conversations(payload: dict, account_id: str, since: datetime) -> 
             sent_at = from_iso(m.get("created_time"))
             if not m.get("id") or sent_at is None:
                 continue
+            if sent_at < since - timedelta(minutes=5):
+                continue  # older than the last run: the thread's history, not a new message
             outbound = str(sender.get("id")) == account_id
             other = recipients[0] if outbound and recipients else sender
             customer_id = str(other.get("id") or "")

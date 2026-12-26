@@ -12,6 +12,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from . import ig_dedupe
 from .business_hours import BusinessHours
 from .config import Settings
 from .models import INSTAGRAM, WHATSAPP, NormalisedBatch, NormalisedMessage
@@ -169,6 +170,11 @@ def apply_batch(conn: psycopg.Connection, batch: NormalisedBatch, raw_event_id: 
         customer_id = resolve_customer(conn, m)
         conv_id = upsert_conversation(conn, m, customer_id)
         text = m.text if settings.store_message_text else None
+        settled = ig_dedupe.settle(conn, conv_id, m, text, raw_event_id)  # Instagram's poll copies
+        if settled is not None:
+            if settled == ig_dedupe.MERGED:
+                affected.add(conv_id)
+            continue
         row = conn.execute(
             "insert into messages (conversation_id, channel, external_id, direction, sent_at, msg_type, text,"
             " media_id, media_mime, media_url, reply_to_id, sent_via, origin, raw_event_id)"
