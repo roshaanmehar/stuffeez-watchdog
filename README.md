@@ -14,6 +14,7 @@ WhatsApp Business app ──(coexistence)── YCloud ──signed webhook─�
           Vercel (one Python function, Mumbai)          Supabase Postgres (free, Mumbai)
           ├ /webhooks/whatsapp   store, process at once ──►  messages, waits, staff
           ├ /api/cron/tick       every minute: alerts ──► Web Push ──► staff phones
+          ├ /api/cron/alerts     only when an alert is due ◄── pg_cron checks every 10 s
           ├ /api/*               the staff app's data (Clerk sign-in)
           └ /                    the staff app (installable to the home screen)
 ```
@@ -29,6 +30,10 @@ Clerk the existing instance. Meta charges nothing while nothing is sent.
 | `chatwatch/normalise/` | YCloud, 360dialog/Meta and Instagram payloads into one message model |
 | `chatwatch/store.py` | the raw-event queue, messages, waits rebuilt from each chat's timeline, retention |
 | `chatwatch/worker.py` | `tick()`: what runs every minute |
+| `chatwatch/fastclock.py` | the 10-second alert clock: when the next alert is due, and the alerts-only endpoint the database calls |
+| `chatwatch/deliveries.py`, `web_speed.py`, `static/alerts-sw.js` | each phone's receipts (shown, tapped), a chat's alert timeline, the Speed view, the timed test alert |
+| `chatwatch/texnity.py` | Texnity's webhooks, captured and not yet read |
+| `chatwatch/ig_dedupe.py` | one Instagram message stored once from the webhook and the inbox poll; `python -m chatwatch.ig_dedupe` tidies old copies |
 | `chatwatch/push.py`, `team.py`, `clerk_auth.py` | Web Push, the staff list and approvals, Clerk token checks |
 | `chatwatch/web.py`, `api/index.py`, `vercel.json` | the HTTP surface and its Vercel wiring |
 | `chatwatch/static/` | the staff app (plain HTML/JS, no build step), in `serp`'s design language |
@@ -118,6 +123,35 @@ For alerts to ring through silent mode on Android: long-press an alert, tap the
 settings icon, and turn on *Override Do Not Disturb* with a loud sound. A web
 app cannot pick its own ringtone; a real siren needs the native app (later).
 
+**How fast**: each phone tells the server when an alert is on screen and when
+it is tapped. **Settings → Send a test alert** says how many seconds this phone
+took; a chat's **Alert timeline** shows customer wrote, reached Chats, each
+alert and each phone, On it and the reply; managers see every phone's typical
+and slowest time in **Team → Alert speed**, with the fix for a phone that
+misses alerts or gets them late.
+
+### 7. The 10-second clock
+Vercel's cron runs once a minute, so on its own a 2-minute alert lands between
+2 and 3 minutes. Migration `012` has the database check every 10 seconds
+whether an alert is due (one row, free) and call the app only then. Once the
+migrations are applied:
+1. Make a long random secret and set it in Vercel as `ALERTS_POKE_SECRET`; redeploy.
+2. In Supabase's SQL editor, store the address and the same secret in Vault:
+   ```sql
+   select vault.create_secret('https://watch.stuffeez.pk/api/cron/alerts', 'chatwatch_alerts_url');
+   select vault.create_secret('<the ALERTS_POKE_SECRET value>', 'chatwatch_alerts_secret');
+   ```
+3. **Team → Alert speed** then shows when the clock last ran. Until both steps
+   are done the check runs and does nothing; the minute tick still sends everything.
+
+### 8. WhatsApp through Texnity (capture only)
+Set `TEXNITY_WEBHOOK_TOKEN` in Vercel (at least 24 random characters) and
+redeploy, then give Texnity the webhook address
+`https://watch.stuffeez.pk/webhooks/texnity/<that value>` with every message
+and chat event on. What arrives is kept unread; managers see the counts, event
+names, header names and each event's shape (values left out) in **Settings**.
+The WhatsApp reader for Texnity is written from those shapes.
+
 ## Test plan with the test number
 
 | # | Do | Expect |
@@ -136,6 +170,8 @@ app cannot pick its own ringtone; a real siren needs the native app (later).
 | 11 | Phone offline 10 min, customer messages | The message arrives at once (it goes to the API, not the phone) |
 | 12 | Calls, catalogue, labels, quick replies in the app | Still work on the phone |
 | 13 | In the app: Settings → Account → Business Platform → Disconnect | Manager notification "disconnected" |
+| 14 | Settings → Send a test alert, on each phone | "Shown on this phone after N s" within seconds; the phone appears in **Team → Alert speed** |
+| 15 | With the 10-second clock set up, wait past 2 min | The alert lands by about 2:15, not up to 3:00; the chat's **Alert timeline** shows each phone |
 
 ## Local development
 
@@ -174,6 +210,11 @@ each part comes from; when `serp` changes, copy the change across.
   sentiment analysis) and erased after `MESSAGE_TEXT_RETENTION_DAYS`; raw webhook
   bodies after `RAW_EVENT_RETENTION_DAYS`; messages after `MESSAGE_RETENTION_DAYS`.
 - Logs never contain message bodies, only ids, sizes and counts.
-- Notifications pass through Google's or Apple's push service, so they carry the
-  customer's name and the last four digits of the number, never the message.
-- The app shows no message text. Only approved staff can open it.
+- Notifications pass through Google's or Apple's push service, encrypted for
+  each phone. They carry the customer's name, the last four digits of the
+  number and, while `NOTIFY_WITH_TEXT=true`, the customer's latest message.
+- The app shows the conversation, to approved staff only.
+- A phone's receipts (shown, tapped) carry no message, only times and which
+  phone; they go with the alerts after `MESSAGE_RETENTION_DAYS`.
+- Texnity's captured webhooks are kept exactly as sent for
+  `RAW_EVENT_RETENTION_DAYS`, never processed; nobody sees their content in the app.
