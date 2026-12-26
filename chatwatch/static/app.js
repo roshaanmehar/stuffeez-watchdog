@@ -761,6 +761,7 @@ function renderChat(d) {
   foot.push(openLink(c, "btn solid"));
   if (c.state === "waiting") foot.push(`<button class="btn ghost" data-dismiss="${c.id}">${icon("check", "s16")}Mark handled</button>`);
   $("#chat-foot").innerHTML = foot.join("");
+  window.AlertsMore?.chat(c);
 
   if (sig === chatSig) return; // nothing new: leave a playing voice note alone
   const fresh = chatSig === "";
@@ -1090,6 +1091,7 @@ async function loadTeam() {
         ${actions ? `<div class="row">${actions}</div>` : ""}</div></div>`;
     }).join("") || `<div class="card"><div class="empty"><div class="tile">${icon("team")}</div><div class="title">Nobody yet</div>
       <div class="line">Staff appear here after they first sign in.</div></div></div>`;
+    window.AlertsMore?.team();
   } catch (e) {
     toast(e.message, "bad");
   }
@@ -1417,6 +1419,7 @@ document.addEventListener("click", async (ev) => {
     if (t.dataset.shop === "reset") { renderShop(); return toast("Changes undone"); }
     if (t.dataset.push === "on") return await pushOn();
     if (t.dataset.push === "off") { await pushOff(); toast("Alerts turned off for this phone"); return renderSettings(); }
+    if (t.dataset.push === "test" && window.AlertsMore) return await AlertsMore.test(); // timed: shown after N seconds
     if (t.dataset.push === "test") { await api("/api/push/test", { method: "POST" }); return toast("Test alert sent. It arrives in a few seconds.", "good"); }
     if (t.id === "pending-save") {
       me = await api("/api/me", { method: "POST", body: JSON.stringify({ display_name: $("#pending-name").value }) });

@@ -354,6 +354,8 @@ def purge(conn: psycopg.Connection, settings: Settings, now: datetime | None = N
         ),
         "account_events": ("delete from account_events where received_at < %s", (msg_cut,)),
         "alerts": ("delete from alerts where sent_at < %s", (msg_cut,)),
+        "alert_deliveries": ("delete from alert_deliveries where sent_at < %s", (msg_cut,)),
+        "alert_receipts": ("delete from alert_receipts where received_at < %s", (msg_cut,)),
     }
     for name, (sql, params) in statements.items():
         done[name] = conn.execute(sql, params).rowcount

@@ -14,20 +14,23 @@ import hmac
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 import psycopg
 from pywebpush import WebPushException, webpush
 
+from . import deliveries
 from .alerts import AUDIENCE, STAFF, TTL_SECONDS, AlertBatch, AlertSender, LogSender, notification
 
 log = logging.getLogger(__name__)
 
 
-def _subscriptions(conn: psycopg.Connection, roles: tuple[str, ...], clerk_user_id: str | None = None) -> list[dict[str, Any]]:
+def _subscriptions(conn: psycopg.Connection, roles: tuple[str, ...], clerk_user_id: str | None = None,
+                   endpoint: str | None = None) -> list[dict[str, Any]]:
     sql = (
-        "select p.id, p.endpoint, p.p256dh, p.auth, p.clerk_user_id from push_subscriptions p"
+        "select p.id, p.endpoint, p.p256dh, p.auth, p.clerk_user_id, p.user_agent from push_subscriptions p"
         " join staff s using (clerk_user_id)"
         " where s.status = 'active' and s.alerts and s.role = any(%s)"
     )
@@ -35,7 +38,22 @@ def _subscriptions(conn: psycopg.Connection, roles: tuple[str, ...], clerk_user_
     if clerk_user_id:
         sql += " and s.clerk_user_id = %s"
         params.append(clerk_user_id)
-    return conn.execute(sql, params).fetchall()
+    if endpoint:
+        sql += " and p.endpoint = %s"
+        params.append(endpoint)
+    return conn.execute(sql + " order by p.id", params).fetchall()
+
+
+@dataclass(frozen=True)
+class Attempt:
+    sent_at: datetime
+    ms: int
+    status: int | None  # the push service's HTTP status
+    error: str | None  # None: the push service took it
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 @dataclass
@@ -48,9 +66,14 @@ class WebPushSender:
     only_user: str | None = None  # a test notification to one person
     ack_secret: str = ""  # signs the On it link in each notification
 
+    purpose: str | None = None  # recorded as the delivery's kind instead of the batch's (a test alert)
+    only_endpoint: str | None = None  # a test notification to one phone
+    clock: Callable[[], datetime] = _utcnow
+    sent: list[deliveries.Delivery] = field(default_factory=list)  # the last send's, one per phone
+
     def send(self, batch: AlertBatch) -> int:
         roles = AUDIENCE[batch.kind] if not self.only_user else ("staff", "manager")
-        subs = _subscriptions(self.conn, roles, self.only_user)
+        subs = _subscriptions(self.conn, roles, self.only_user, self.only_endpoint)
         if not subs and batch.kind == STAFF and not self.only_user:
             # Nobody on the floor has notifications on: tell the managers
             # rather than nobody.
@@ -59,37 +82,67 @@ class WebPushSender:
             raise RuntimeError(f"nobody has notifications turned on for {batch.kind} alerts")
         note = notification(batch)
         send = self.send_fn or webpush
-        delivered = 0
+        jobs = []
         for s in subs:
-            try:
-                send(
-                    subscription_info={"endpoint": s["endpoint"], "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}},
-                    data=json.dumps(with_ack(note, s["clerk_user_id"], self.ack_secret), ensure_ascii=False),
-                    vapid_private_key=self.vapid_private_key,
-                    vapid_claims={"sub": self.vapid_subject},
-                    ttl=TTL_SECONDS.get(batch.kind, 600),
-                    headers={"Urgency": "high"},
-                    timeout=10,
-                )
+            key = deliveries.new_key()
+            payload = with_ack(note, s["clerk_user_id"], self.ack_secret)
+            if self.ack_secret:
+                # The phone reports back when it shows the alert and when it is tapped.
+                payload = {**payload, "receipt_url": deliveries.receipt_url(self.ack_secret, key)}
+            jobs.append((s, key, payload))
+        attempts = [self._push(send, s, payload, batch.kind) for s, _, payload in jobs]
+
+        self.sent = [
+            deliveries.Delivery(
+                key=key, kind=self.purpose or batch.kind, conversation_id=note.get("conversation_id"),
+                clerk_user_id=s["clerk_user_id"], subscription_id=s["id"], device=deliveries.device_label(s["user_agent"]),
+                sent_at=a.sent_at, push_ms=a.ms, push_status=a.status, error=a.error,
+            )
+            for (s, key, _), a in zip(jobs, attempts)
+        ]
+        if self.ack_secret:  # without it no receipt can come back, and every alert would look missed
+            deliveries.record(self.conn, self.sent)  # before a gone subscription is deleted below
+        delivered = 0
+        for (s, _, _), a in zip(jobs, attempts):
+            if a.error is None:
                 delivered += 1
                 self.conn.execute(
                     "update push_subscriptions set last_success_at = now(), failures = 0 where id = %s", (s["id"],)
                 )
-            except WebPushException as exc:
-                status = getattr(exc.response, "status_code", None)
-                if status in (404, 410):
-                    # The phone unsubscribed or the browser data was cleared.
-                    self.conn.execute("delete from push_subscriptions where id = %s", (s["id"],))
-                    log.info("push subscription %s is gone (HTTP %s); removed", s["id"], status)
-                else:
-                    self.conn.execute("update push_subscriptions set failures = failures + 1 where id = %s", (s["id"],))
-                    log.warning("push to subscription %s failed: HTTP %s", s["id"], status)
-            except Exception as exc:  # noqa: BLE001 — one bad endpoint must not stop the rest
+            elif a.status in (404, 410):
+                # The phone unsubscribed or the browser data was cleared.
+                self.conn.execute("delete from push_subscriptions where id = %s", (s["id"],))
+                log.info("push subscription %s is gone (HTTP %s); removed", s["id"], a.status)
+            else:
                 self.conn.execute("update push_subscriptions set failures = failures + 1 where id = %s", (s["id"],))
-                log.warning("push to subscription %s failed: %s", s["id"], type(exc).__name__)
+                log.warning("push to subscription %s failed: %s", s["id"], a.error)
         if delivered == 0:
             raise RuntimeError(f"no device received the {batch.kind} alert")
         return delivered
+
+    def _push(self, send, s: dict[str, Any], payload: dict, kind: str) -> Attempt:
+        """One phone. Never raises: one bad endpoint must not stop the rest."""
+        sent_at, started = self.clock(), time.monotonic()
+
+        def took() -> int:
+            return round((time.monotonic() - started) * 1000)
+
+        try:
+            response = send(
+                subscription_info={"endpoint": s["endpoint"], "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}},
+                data=json.dumps(payload, ensure_ascii=False),
+                vapid_private_key=self.vapid_private_key,
+                vapid_claims={"sub": self.vapid_subject},  # a new dict each time: pywebpush adds to it
+                ttl=TTL_SECONDS.get(kind, 600),
+                headers={"Urgency": "high"},
+                timeout=10,
+            )
+            return Attempt(sent_at, took(), getattr(response, "status_code", None) or 201, None)
+        except WebPushException as exc:
+            status = getattr(exc.response, "status_code", None)
+            return Attempt(sent_at, took(), status, f"HTTP {status}" if status else type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001
+            return Attempt(sent_at, took(), None, type(exc).__name__)
 
 
 def make_sender(settings, conn: psycopg.Connection) -> AlertSender:

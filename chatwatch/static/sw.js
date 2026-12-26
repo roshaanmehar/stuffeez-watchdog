@@ -3,6 +3,8 @@
 // without opening the app) and Show chat. Tapping the alert itself opens the chat.
 "use strict";
 
+importScripts("/alerts-sw.js"); // tells the server when each alert is shown and tapped
+
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
@@ -34,8 +36,8 @@ self.addEventListener("push", (event) => {
       icon: "/static/icon-192.png",
       badge: "/static/badge-96.png",
       actions,
-      data: { url: data.url || "/", ack: data.ack_url || null, chat: chat || null },
-    })
+      data: { url: data.url || "/", ack: data.ack_url || null, chat: chat || null, receipt: data.receipt_url || null },
+    }).then(() => self.alertShown(data), (e) => self.alertNotShown(data, e))
   );
 });
 
