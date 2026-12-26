@@ -593,8 +593,8 @@ def _asset_version() -> str:
     """A hash of the app's script and styles: a new deploy changes the URLs,
     so phones fetch the new files instead of a cached old one."""
     h = hashlib.sha256()
-    for name in ("app.js", "app.css"):
-        h.update((STATIC / name).read_bytes())
+    for path in sorted(STATIC.glob("*.js")) + sorted(STATIC.glob("*.css")):
+        h.update(path.read_bytes())
     return h.hexdigest()[:10]
 
 
