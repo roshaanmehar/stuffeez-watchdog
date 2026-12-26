@@ -172,7 +172,8 @@ def sla_tick(conn: psycopg.Connection, settings: Settings, sender: AlertSender, 
                 _record(conn, now, SUMMARY, 0, dedupe_key=window.key)  # nothing to say; do not ask again
 
         # 3. Silence: open, and no webhook from either inbox for hours.
-        last = conn.execute("select max(received_at) as at from raw_events").fetchone()["at"]
+        # Captured Texnity events are not read yet, so they do not prove chats are being watched.
+        last = conn.execute("select max(received_at) as at from raw_events where status <> 'captured'").fetchone()["at"]
         skeys = [r["dedupe_key"] for r in conn.execute(
             "select dedupe_key from alerts where kind = 'silence' and sent_at > %s", (now - timedelta(days=7),)
         )]

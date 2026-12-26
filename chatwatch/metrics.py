@@ -178,7 +178,7 @@ def daily(conn: psycopg.Connection, settings: Settings, now: datetime, days: int
 def health(conn: psycopg.Connection) -> dict[str, Any]:
     q = conn.execute(
         "select"
-        " (select max(received_at) from raw_events where channel = 'whatsapp') as last_whatsapp,"
+        " (select max(received_at) from raw_events where channel = 'whatsapp' and status <> 'captured') as last_whatsapp,"
         " (select max(received_at) from raw_events where channel = 'instagram') as last_instagram,"
         " (select count(*) from raw_events where status = 'pending') as pending,"
         " (select count(*) from raw_events where status = 'failed') as failed,"

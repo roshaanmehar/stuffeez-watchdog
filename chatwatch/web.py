@@ -621,3 +621,7 @@ def manifest():
 from . import web_more  # noqa: E402
 
 web_more.register(app, db, lambda: SETTINGS, active_staff, manager)
+
+from . import texnity  # noqa: E402
+
+texnity.register(app, db, lambda: SETTINGS, manager)

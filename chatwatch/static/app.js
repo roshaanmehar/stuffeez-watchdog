@@ -1319,6 +1319,7 @@ async function renderSettings() {
   } catch (e) {
     toast(e.message, "bad");
   }
+  window.AlertsMore?.settings();
 }
 
 // -- events ------------------------------------------------------------------------------------------------------
