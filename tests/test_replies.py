@@ -432,3 +432,16 @@ def test_the_routes_are_guarded(db, env, fake_clerk, fakes):
         # saving the default rules unchanged keeps following the default
         client.post("/api/ai", headers=boss, json={"shop_rules": d["switches"]["shop_rules"]})
         assert client.get("/api/ai", headers=boss).json()["switches"]["shop_rules_default"] is True
+
+
+@pytest.mark.db
+def test_zero_days_keeps_messages_forever(db, settings):
+    from dataclasses import replace
+
+    customer(db, settings, 3 * 365 * 86400, text="an old question")
+    later = store.utcnow() + timedelta(days=3650)
+    kept = replace(settings, message_text_retention_days=0, message_retention_days=0)
+    done = store.purge(db, kept, later)
+    assert done["messages"] == 0 and done["message_text"] == 0
+    assert db.execute("select text from messages").fetchone()["text"] == "an old question"
+    assert store.purge(db, settings, later)["messages"] == 1  # the old settings would have deleted it

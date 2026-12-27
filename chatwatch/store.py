@@ -368,8 +368,17 @@ def purge(conn: psycopg.Connection, settings: Settings, now: datetime | None = N
         "alert_deliveries": ("delete from alert_deliveries where sent_at < %s", (msg_cut,)),
         "alert_receipts": ("delete from alert_receipts where received_at < %s", (msg_cut,)),
     }
+    # 0 days keeps forever (Roshaan, 2026-12-27: every message is kept for analysis).
+    forever = set()
+    if settings.message_text_retention_days <= 0:
+        forever.add("message_text")
+    if settings.message_retention_days <= 0:
+        forever.update(("messages", "waits", "conversations", "account_events", "alerts", "alert_deliveries",
+                        "alert_receipts"))
+    if settings.raw_event_retention_days <= 0:
+        forever.add("raw_events")
     for name, (sql, params) in statements.items():
-        done[name] = conn.execute(sql, params).rowcount
+        done[name] = 0 if name in forever else conn.execute(sql, params).rowcount
     if any(done.values()):
         log.info("retention sweep: %s", json.dumps(done))
     return done

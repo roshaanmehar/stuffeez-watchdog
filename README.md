@@ -206,9 +206,14 @@ each part comes from; when `serp` changes, copy the change across.
 
 ## Personal data
 
-- Message text is stored only when `STORE_MESSAGE_TEXT=true` (needed later for
-  sentiment analysis) and erased after `MESSAGE_TEXT_RETENTION_DAYS`; raw webhook
-  bodies after `RAW_EVENT_RETENTION_DAYS`; messages after `MESSAGE_RETENTION_DAYS`.
+- Message text is stored only when `STORE_MESSAGE_TEXT=true` and erased after
+  `MESSAGE_TEXT_RETENTION_DAYS`; raw webhook bodies after
+  `RAW_EVENT_RETENTION_DAYS`; messages after `MESSAGE_RETENTION_DAYS`. 0 keeps
+  forever, which is what the shop chose on 2026-12-27 for both message settings.
+- AI replies (`chatwatch/replies/`) send a turn and the recent chat to OpenAI
+  with `store: false`, and look orders up in Shopify under the chat's WhatsApp
+  number; the privacy page says so. The AI's decisions and replies are kept in
+  `ai_runs`, nothing of a message is logged.
 - Logs never contain message bodies, only ids, sizes and counts.
 - Notifications pass through Google's or Apple's push service, encrypted for
   each phone. They carry the customer's name, the last four digits of the
@@ -216,5 +221,6 @@ each part comes from; when `serp` changes, copy the change across.
 - The app shows the conversation, to approved staff only.
 - A phone's receipts (shown, tapped) carry no message, only times and which
   phone; they go with the alerts after `MESSAGE_RETENTION_DAYS`.
-- Texnity's captured webhooks are kept exactly as sent for
-  `RAW_EVENT_RETENTION_DAYS`, never processed; nobody sees their content in the app.
+- Texnity's webhooks are kept exactly as sent for `RAW_EVENT_RETENTION_DAYS`.
+  The four message events are processed into chats; any other event is kept
+  unprocessed, and nobody sees its content in the app.
