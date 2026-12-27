@@ -444,4 +444,5 @@ def test_zero_days_keeps_messages_forever(db, settings):
     done = store.purge(db, kept, later)
     assert done["messages"] == 0 and done["message_text"] == 0
     assert db.execute("select text from messages").fetchone()["text"] == "an old question"
-    assert store.purge(db, settings, later)["messages"] == 1  # the old settings would have deleted it
+    assert store.purge(db, settings, later)["messages"] == 0  # forever is the default
+    assert store.purge(db, replace(settings, message_retention_days=730), later)["messages"] == 1

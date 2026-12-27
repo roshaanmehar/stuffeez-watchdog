@@ -257,8 +257,10 @@ def test_deliveries_and_receipts_go_with_the_alerts(db, settings):
     add(db, "s1")
     sender(db, Recorder()).send(BATCH)
     receipt(db, deliveries_rows(db)[0]["delivery_key"], "shown", T0 + timedelta(seconds=2))
-    done = store.purge(db, settings, T0 + timedelta(days=settings.message_retention_days + 1))
+    kept = replace(settings, message_retention_days=730)  # the default keeps everything forever
+    done = store.purge(db, kept, T0 + timedelta(days=kept.message_retention_days + 1))
     assert (done["alert_deliveries"], done["alert_receipts"]) == (1, 1)
+    assert store.purge(db, settings, T0 + timedelta(days=3650))["alert_deliveries"] == 0
 
 
 def test_without_the_timings_table_the_alert_still_counts_as_sent(db, settings):
