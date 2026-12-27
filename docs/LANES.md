@@ -137,10 +137,14 @@ sends messages to customers, so nothing goes live without Roshaan's sign-off.
   Review, which needs Business Verification. Meta allows business support
   bots, not general-purpose chatbots.
 
-Waiting on Roshaan: the OpenAI key; the Shopify token; the shop's delivery,
-returns and pricing rules, so replies are right; Texnity's answer on sending
-through its API. Depends on lane 1 for WhatsApp through Texnity and, later, on
-lane 2's answer bank.
+**Built on 2026-12-27/28** (`docs/REPLIES.md`): Texnity's webhook read into
+WhatsApp chats (`030`), and AI replies on both channels (`031`,
+`chatwatch/replies/`). Each channel is off, on trial or live. Replies go
+out 30 seconds after the customer stops typing. Complaints, returns,
+collaborations and anything unsure go to staff, and the AI stays out of a
+chat for 8 hours after staff step in, or until it is marked done. Messages
+are kept forever. Waiting on Roshaan: the Vercel settings listed in
+REPLIES.md, the merge and deploy, then the trial.
 
 ## Costs, measured 2026-12-23
 
