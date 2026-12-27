@@ -227,7 +227,14 @@ def apply_batch(conn: psycopg.Connection, batch: NormalisedBatch, raw_event_id: 
         recompute(conn, conv_id, settings.hours)
     if affected:
         fastclock.nudge(conn, settings)  # a new wait's first alert, for the 10-second clock
+        _reply_clock(conn, affected)  # the AI's reply after the customer stops typing (replies/engine.py)
     return affected
+
+
+def _reply_clock(conn: psycopg.Connection, affected: set[int]) -> None:
+    from .replies import engine  # imports this module
+
+    engine.nudge(conn, affected)
 
 
 def recompute(conn: psycopg.Connection, conversation_id: int, hours: BusinessHours) -> None:

@@ -633,3 +633,7 @@ web_speed.register(app, db, lambda: SETTINGS, active_staff, manager)
 from . import fastclock  # noqa: E402
 
 fastclock.register(app, db, lambda: SETTINGS)
+
+from .replies import web as replies_web  # noqa: E402
+
+replies_web.register(app, db, lambda: SETTINGS, active_staff, manager)
