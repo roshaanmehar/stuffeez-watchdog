@@ -1,5 +1,6 @@
-"""Texnity's capture-only endpoint: what it keeps, what it refuses, that nothing
-captured is processed, and that managers see shapes, never messages."""
+"""Texnity's endpoint: what it keeps, what it refuses, that message events are
+processed into chats while anything else stays captured, and that managers see
+shapes, never messages."""
 
 import json
 from datetime import timedelta
@@ -18,17 +19,26 @@ pytestmark = pytest.mark.db
 TOKEN = "t" * 12 + "0123456789ab"  # 24 characters
 URL = f"/webhooks/texnity/{TOKEN}"
 
-# Made up: Texnity's real shape is what this endpoint is for finding out.
+# Texnity's real shape (measured 2026-12-27), with made-up values.
 EVENT = {
     "event": "message.received",
-    "data": {
-        "from": "923001234567",
-        "text": {"body": "Is the blue hoodie in stock?"},
-        "timestamp": 1766800000,
-        "agent": None,
-        "923001234567": {"seen": True},
+    "chat_id": 4512345,
+    "contact": {"name": "Ali", "number": "923001234567"},
+    "message": {
+        "id": 15900001,
+        "content": "Is the blue hoodie in stock?",
+        "location": None,
+        "created_at": "2026-12-27T23:23:46+05:00",
+        "message_id": "wamid.HBgMOTIzMDAxMjM0NTY3FQIAEhgg",
+        "attachments": None,
+        "reply_to_id": None,
+        "sender_type": "contact",
     },
+    "referral": None,
+    "instance_id": 366,
 }
+# An event nobody has looked at yet: kept, never processed.
+UNKNOWN = {"event": "chat.opened", "chat_id": 4512345, "data": {"923001234567": {"seen": True}}}
 
 
 @pytest.fixture
@@ -60,8 +70,22 @@ def test_a_wrong_token_is_refused_and_nothing_is_kept(client, db):
     assert rows(db) == []
 
 
-def test_an_event_is_kept_exactly_and_never_processed(client, db, settings):
+def test_a_message_event_is_kept_exactly_and_becomes_a_waiting_chat(client, db):
     raw = json.dumps(EVENT, separators=(",", ":")).encode()
+    assert client.post(URL, content=raw, headers={"Content-Type": "application/json"}).status_code == 200
+    (row,) = rows(db)
+    assert (row["provider"], row["status"], row["event_name"]) == ("texnity", "done", "message.received")
+    assert row["body_text"].encode() == raw
+    (m,) = db.execute("select * from messages").fetchall()
+    assert (m["direction"], m["msg_type"], m["text"], m["external_id"]) == (
+        "in", "text", "Is the blue hoodie in stock?", "wamid.HBgMOTIzMDAxMjM0NTY3FQIAEhgg")
+    c = db.execute("select * from conversations").fetchone()
+    assert (c["channel"], c["customer_id"], c["customer_phone"], c["customer_name"], c["state"]) == (
+        "whatsapp", "923001234567", "923001234567", "Ali", "waiting")
+
+
+def test_an_unknown_event_is_kept_exactly_and_never_processed(client, db, settings):
+    raw = json.dumps(UNKNOWN, separators=(",", ":")).encode()
     r = client.post(URL, content=raw, headers={
         "Content-Type": "application/json",
         "X-Texnity-Signature": "sha256=abc123",
@@ -73,8 +97,8 @@ def test_an_event_is_kept_exactly_and_never_processed(client, db, settings):
     (row,) = rows(db)
     assert (row["channel"], row["provider"], row["status"]) == ("whatsapp", "texnity", "captured")
     assert row["body_text"].encode() == raw  # the exact bytes, for checking a signature later
-    assert row["body"] == EVENT
-    assert row["event_name"] == "message.received"
+    assert row["body"] == UNKNOWN
+    assert row["event_name"] == "chat.opened"
     h = row["signature_headers"]
     assert h["x-texnity-signature"] == "sha256=abc123" and h["x-webhook-timestamp"] == "1766800000"
     assert "authorization" not in h and "cookie" not in h
@@ -105,25 +129,26 @@ def test_a_get_check_or_challenge_is_answered(client):
 def test_managers_see_counts_and_shapes_never_a_message(client, fake_clerk):
     client.post(URL, content=json.dumps(EVENT), headers={"X-Texnity-Signature": "sha256=abc"})
     client.post(URL, content=json.dumps({**EVENT, "event": "message.sent"}))
-    client.post(URL, content=json.dumps(EVENT))
+    client.post(URL, content=json.dumps(UNKNOWN))
     assert client.get("/api/texnity", headers=fake_clerk.auth("user_a")).status_code == 403
     r = client.get("/api/texnity", headers=fake_clerk.auth("user_boss"))
     assert r.status_code == 200
     d = r.json()
     assert d["ready"] is True and d["events"] == 3
-    assert {e["event"]: e["n"] for e in d["by_event"]} == {"message.received": 2, "message.sent": 1}
+    assert {e["event"]: e["n"] for e in d["by_event"]} == {"message.received": 1, "message.sent": 1, "chat.opened": 1}
     assert "x-texnity-signature" in d["signature_headers"]
-    assert d["shapes"]["message.received"]["data"] == {
-        "from": "string", "text": {"body": "string"}, "timestamp": "number", "agent": "null", "<key>": {"seen": "boolean"},
-    }
+    assert d["shapes"]["message.received"]["contact"] == {"name": "string", "number": "string"}
+    assert d["shapes"]["chat.opened"]["data"] == {"<key>": {"seen": "boolean"}}
     text = r.text
-    for secret in ("hoodie", "923001234567", "abc", TOKEN):
+    for secret in ("hoodie", "923001234567", "Ali", "abc", TOKEN):
         assert secret not in text
 
 
-def test_captured_events_do_not_count_as_whatsapp_arriving(client, db, settings):
-    client.post(URL, content=json.dumps(EVENT))
+def test_message_events_count_as_whatsapp_arriving_and_unknown_ones_do_not(client, db, settings):
+    client.post(URL, content=json.dumps(UNKNOWN))
     assert metrics.health(db)["last_whatsapp"] is None
+    client.post(URL, content=json.dumps(EVENT))
+    assert metrics.health(db)["last_whatsapp"] is not None
 
 
 def test_captured_events_go_with_the_retention_sweep(client, db, settings):
@@ -150,7 +175,7 @@ def test_the_silence_alarm_still_rings_while_only_texnity_is_captured(db, settin
     monday_10 = datetime(2026, 12, 21, 5, 0, tzinfo=timezone.utc)  # Lahore
     store.insert_raw_event(db, "instagram", "instagram", {"object": "instagram", "entry": []})
     db.execute("update raw_events set received_at = %s", (monday_10,))
-    texnity.capture(db, json.dumps(EVENT).encode(), {"content-type": "application/json"})
+    texnity.capture(db, json.dumps(UNKNOWN).encode(), {"content-type": "application/json"})
     db.execute("update raw_events set received_at = %s where status = 'captured'", (monday_10 + timedelta(hours=2),))
     sender = LogSender()
     sla_tick(db, replace(settings, silence_alert_hours=2), sender, monday_10 + timedelta(hours=2, minutes=1))

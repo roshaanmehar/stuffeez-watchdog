@@ -41,6 +41,8 @@ NON_WAITING_TYPES = frozenset(
         "seen",
         "revoke",  # WhatsApp: a message deleted afterwards is not a new message
         "edit",  # WhatsApp: an edit of an earlier message is not a new message
+        "automated",  # Texnity's order confirmations and flows: nobody answered anything
+        "ai_handover",  # the AI's "let me get a staff member": the customer still waits for one
     }
 )
 

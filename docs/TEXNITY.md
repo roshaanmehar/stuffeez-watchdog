@@ -62,14 +62,33 @@ Incoming messages and receipts arrive only by webhook (lane 1).
    route returns Laravel's exception, the server path and 31 stack frames.
    Their problem, but it is why the key stays on our server only.
 
-## Webhooks (docs, not yet measured)
+## Webhooks, measured
 
-Registered in Settings, Webhooks, each with a secret. Headers:
-`X-Webhook-Event` (the event name) and
-`X-Webhook-Signature: sha256=<hex HMAC-SHA256 of the raw body>`. Any 2xx is
-success, anything else is retried; deliveries can arrive twice or out of
-order. The docs show only the call events in full; the message events and
-their payloads are lane 1's to capture and write down here.
+Registered on 2026-12-27 in Settings, Webhooks as "Stufeez Watchdog",
+subscribed to `message.received`, `message.sent`, `message.status_updated`
+and `message.failed`, pointing at `/webhooks/texnity/<TEXNITY_WEBHOOK_TOKEN>`.
+The first six deliveries (2026-12-27, 23:23 to 23:27 Pakistan time) showed:
+
+- **Unsigned.** The portal says "Signing: Unsigned" and no signature header
+  arrives, only `X-Webhook-Event` with the event name. The docs' HMAC header
+  is for webhooks given a secret; the secret in the URL is what keeps
+  strangers out. Retries: 3.
+- **`message.received` and `message.sent`** share one shape:
+  `{event, chat_id, contact: {name, number}, message: {id, content, location,
+  created_at, message_id, attachments, reply_to_id, sender_type}, referral,
+  instance_id}`. `number` is digits with the country code; `message_id` is
+  Meta's wamid; `id` is Texnity's own; `created_at` is ISO 8601 in
+  Pakistan time (`+05:00`); `content` is the text or caption, null for a
+  bare picture; `sender_type` is `contact` on a customer message and
+  `agent` on pictures sent from the shop phone.
+- **`attachments`** is one object (or null): `url` (a signed Google Cloud
+  Storage link, `storage.googleapis.com`, with `Expires`), `path`,
+  `type` and `mime_type`, `media_id`, `file_size`, `file_extension`.
+- **`message.status_updated`** is `{event, wamid, status, chat_id,
+  message_id, instance_id}`; `status` seen: `read`.
+
+`chatwatch/normalise/whatsapp_texnity.py` reads these; tests use the same
+shape with made-up values.
 
 ## Still to find out
 

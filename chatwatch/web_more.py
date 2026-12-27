@@ -74,7 +74,8 @@ def register(app, db, settings_fn, active_staff, manager) -> None:
         signed link on the server. The phone never sees the link."""
         with db() as conn:
             row = conn.execute("select channel, media_url, media_mime from messages where id = %s", (message_id,)).fetchone()
-        if row is None or not row["media_url"] or not row["media_url"].startswith("https://api.ycloud.com/"):
+        # Only the providers' own signed links: YCloud's, and Texnity's on Google Cloud Storage.
+        if row is None or not row["media_url"] or not row["media_url"].startswith(("https://api.ycloud.com/", "https://storage.googleapis.com/")):
             raise HTTPException(404, "This file is not stored here. Open the chat in WhatsApp to see it.")
         try:
             r = httpx.get(row["media_url"], timeout=20, follow_redirects=True)

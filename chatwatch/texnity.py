@@ -1,13 +1,15 @@
-"""Texnity's webhooks, captured and not yet read.
+"""Texnity's webhooks: the shop number's WhatsApp, as it happens.
 
-Texnity, the shop number's WhatsApp coexistence partner, can send
+Texnity, the shop number's WhatsApp coexistence partner, sends
 message.received, message.sent, message.status_updated, message.failed and
-chat.opened to a URL. It publishes no description of the payload or of how it
-signs one, so until real requests have been seen this endpoint only keeps what
-arrives (migration 010): the exact bytes, the parsed body when it is JSON,
-every header name, and the values of headers that look like a signature, a
-timestamp or an event id. Nothing is processed and nothing alerts. The
-retention sweep removes captured rows with the other raw events.
+chat.opened to a URL. Every request is kept (migration 010): the exact bytes,
+the parsed body when it is JSON, every header name, and the values of headers
+that look like a signature, a timestamp or an event id. Since 2026-12-27 the
+four message events, whose shape was measured on the live endpoint, are
+processed at once like any other webhook (normalise/whatsapp_texnity.py), so
+WhatsApp chats wait and alert like Instagram ones. Any other event stays
+'captured', unprocessed, until somebody has looked at it. Texnity sends its
+webhooks unsigned; the secret in the URL is what keeps strangers out.
 
 The URL carries its own secret, because a URL is the one thing every webhook
 sender lets you set:
@@ -34,6 +36,8 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from psycopg.types.json import Jsonb
+
+from .normalise import whatsapp_texnity
 
 log = logging.getLogger("chatwatch.texnity")
 
@@ -103,8 +107,12 @@ def shape(value: Any, depth: int = 0) -> Any:
     return "string"
 
 
-def capture(conn: psycopg.Connection, body: bytes, headers) -> tuple[int, str | None]:
-    """Store one request as a captured raw event. Returns its id and event name."""
+def capture(conn: psycopg.Connection, body: bytes, headers) -> tuple[int, str | None, str]:
+    """Store one request as a raw event. A message event whose shape is known
+    (normalise/whatsapp_texnity.py) is stored 'pending', for processing like
+    any other webhook; anything else stays 'captured', unprocessed, so a new
+    event Texnity starts sending can be looked at before it is read. Returns
+    the id, the event name and the status."""
     text = body.decode("utf-8", "replace").replace("\x00", "�")  # Postgres text cannot hold NUL
     try:
         payload = json.loads(body)
@@ -113,28 +121,29 @@ def capture(conn: psycopg.Connection, body: bytes, headers) -> tuple[int, str | 
     if "\\u0000" in text:
         payload = None  # jsonb refuses NUL too; the bytes are still in body_text
     name = event_name(payload)
+    status = "pending" if isinstance(payload, dict) and name in whatsapp_texnity.EVENTS else "captured"
     row = conn.execute(
         "insert into raw_events (channel, provider, body, status, body_text, signature_headers, event_name)"
-        " values ('whatsapp', %s, %s, 'captured', %s, %s, %s) returning id",
-        (PROVIDER, None if payload is None else Jsonb(payload), text, Jsonb(kept_headers(headers)), name),
+        " values ('whatsapp', %s, %s, %s, %s, %s, %s) returning id",
+        (PROVIDER, None if payload is None else Jsonb(payload), status, text, Jsonb(kept_headers(headers)), name),
     ).fetchone()
-    return row["id"], name
+    return row["id"], name, status
 
 
 def summary(conn: psycopg.Connection, token: str) -> dict[str, Any]:
     """What managers see: no message text, no number, no value from a body."""
     by_event = conn.execute(
         "select event_name as event, count(*) as n, max(received_at) as last_at from raw_events"
-        " where provider = %s and status = 'captured' group by event_name order by max(received_at) desc",
+        " where provider = %s group by event_name order by max(received_at) desc",
         (PROVIDER,),
     ).fetchall()
     recent = conn.execute(
         "select distinct on (coalesce(event_name, '')) event_name, body from raw_events"
-        " where provider = %s and status = 'captured' order by coalesce(event_name, ''), received_at desc limit 20",
+        " where provider = %s order by coalesce(event_name, ''), received_at desc limit 20",
         (PROVIDER,),
     ).fetchall()
     headers = conn.execute(
-        "select signature_headers from raw_events where provider = %s and status = 'captured'"
+        "select signature_headers from raw_events where provider = %s"
         " order by received_at desc limit 100",
         (PROVIDER,),
     ).fetchall()
@@ -186,17 +195,30 @@ def register(app, db, settings_fn, manager) -> None:
             raise HTTPException(413, "too large")
         headers = dict(request.headers)
 
-        def keep() -> tuple[int, str | None]:
+        def keep() -> tuple[int, str | None, str]:
             with db() as conn:
                 return capture(conn, body, headers)
 
+        def process(event_id: int) -> None:
+            # As web._accept does: at once, so the chat and its wait exist now;
+            # a failure leaves the event pending for the minute tick to retry.
+            from . import shop_settings, store
+
+            try:
+                with db() as conn:
+                    store.process_next(conn, shop_settings.effective(conn, settings_fn()), event_id=event_id)
+            except Exception as exc:  # noqa: BLE001
+                log.error("texnity event %s not processed yet, the tick retries: %s", event_id, type(exc).__name__)
+
         try:
-            event_id, name = await run_in_threadpool(keep)
+            event_id, name, status = await run_in_threadpool(keep)
         except Exception as exc:  # noqa: BLE001
             log.error("could not capture a texnity webhook, asking the sender to retry: %s", type(exc).__name__)
             raise HTTPException(503, "temporarily unavailable")
         # The event name and size only: never the body, it is somebody's message.
-        log.info("texnity webhook captured as raw event %s (%s, %d bytes)", event_id, name or "no event name", len(body))
+        log.info("texnity webhook kept as raw event %s (%s, %s, %d bytes)", event_id, name or "no event name", status, len(body))
+        if status == "pending":
+            await run_in_threadpool(process, event_id)
         return PlainTextResponse("ok")
 
     @app.get("/api/texnity")

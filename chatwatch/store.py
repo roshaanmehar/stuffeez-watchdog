@@ -16,7 +16,7 @@ from . import fastclock, ig_dedupe
 from .business_hours import BusinessHours
 from .config import Settings
 from .models import INSTAGRAM, WHATSAPP, NormalisedBatch, NormalisedMessage
-from .normalise import instagram, whatsapp_meta, whatsapp_ycloud
+from .normalise import instagram, whatsapp_meta, whatsapp_texnity, whatsapp_ycloud
 from .waits import DISMISSED, OUTBOUND, TimelineMessage, derive_waits
 
 log = logging.getLogger(__name__)
@@ -62,6 +62,8 @@ def normalise(channel: str, provider: str, body: Any, settings: Settings) -> Nor
         return NormalisedBatch(ignored=1)
     if channel == INSTAGRAM:
         return instagram.normalise(body)
+    if provider == "texnity":
+        return whatsapp_texnity.normalise(body, settings.wa_business_numbers)
     if provider == "ycloud":
         return whatsapp_ycloud.normalise(body, settings.wa_business_numbers)
     return whatsapp_meta.normalise(body, settings.wa_business_numbers)
