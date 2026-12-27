@@ -40,7 +40,7 @@ def register(app, db, settings_fn, active_staff, manager) -> None:
             if c is None:
                 raise HTTPException(404, "That chat is not here any more.")
             rows = conn.execute(
-                "select id, direction, sent_at, msg_type, text, media_url is not null as has_media, media_mime,"
+                "select id, direction, sent_at, msg_type, text, sent_via, media_url is not null as has_media, media_mime,"
                 " reply_to_id, origin, external_id from messages where conversation_id = %s"
                 " order by sent_at desc, id desc limit 300",
                 (conversation_id,),
@@ -74,7 +74,8 @@ def register(app, db, settings_fn, active_staff, manager) -> None:
         signed link on the server. The phone never sees the link."""
         with db() as conn:
             row = conn.execute("select channel, media_url, media_mime from messages where id = %s", (message_id,)).fetchone()
-        if row is None or not row["media_url"] or not row["media_url"].startswith("https://api.ycloud.com/"):
+        # Only the providers' own signed links: YCloud's, and Texnity's on Google Cloud Storage.
+        if row is None or not row["media_url"] or not row["media_url"].startswith(("https://api.ycloud.com/", "https://storage.googleapis.com/")):
             raise HTTPException(404, "This file is not stored here. Open the chat in WhatsApp to see it.")
         try:
             r = httpx.get(row["media_url"], timeout=20, follow_redirects=True)

@@ -632,6 +632,7 @@ function renderWaiting(d) {
   const loud = th.loud_after_seconds ? `, loudly from ${dur(th.loud_after_seconds)}` : "";
   $("#updated").textContent = `Updated ${new Date(d.generated_at).toLocaleTimeString("en-GB", { timeZone: TZ, hourCycle: "h23" })}. Staff are alerted at ${dur(th.staff_seconds)}${repeat}${loud}. Managers at ${dur(th.manager_seconds)}. Open hours only.`;
   updateNudge();
+  window.RepliesMore?.waiting(d);
 }
 
 function banner(tone, title, text) {
@@ -714,14 +715,15 @@ function dayLabel(iso) {
 }
 
 function messageHtml(m, c, mediaOk) {
-  const at = `<span class="time" data-numeric>${clock(m.sent_at)}</span>`;
+  const by = m.sent_via === "api" ? "AI · " : m.msg_type === "automated" ? "Automatic · " : "";
+  const at = `<span class="time" data-numeric>${by}${clock(m.sent_at)}</span>`;
   if (m.msg_type === "dismissed") return `<div class="sys">Marked handled ${clock(m.sent_at)}</div>`;
   if (m.msg_type === "deleted" || m.msg_type === "revoke") return `<div class="sys">A message was deleted</div>`;
   if (m.msg_type === "reaction") return `<div class="sys">${m.direction === "in" ? "The customer" : "The shop"} reacted ${esc(m.text || "")}</div>`;
   if (HIDDEN_TYPES.has(m.msg_type)) return "";
   const side = m.direction === "in" ? "in" : "out";
   let body;
-  if (!m.msg_type || m.msg_type === "text" || m.msg_type === "postback" || m.msg_type === "button" || m.msg_type === "interactive") {
+  if (!m.msg_type || ["text", "postback", "button", "interactive", "ai_handover", "automated"].includes(m.msg_type)) {
     body = m.text == null
       ? '<div class="words muted">The text of this message is not kept.</div>'
       : `<div class="words">${esc(m.text)}</div>`;
@@ -762,6 +764,7 @@ function renderChat(d) {
   if (c.state === "waiting") foot.push(`<button class="btn ghost" data-dismiss="${c.id}">${icon("check", "s16")}Mark handled</button>`);
   $("#chat-foot").innerHTML = foot.join("");
   window.AlertsMore?.chat(c);
+  window.RepliesMore?.chat(c);
 
   if (sig === chatSig) return; // nothing new: leave a playing voice note alone
   const fresh = chatSig === "";
@@ -1322,6 +1325,7 @@ async function renderSettings() {
     toast(e.message, "bad");
   }
   window.AlertsMore?.settings();
+  window.RepliesMore?.settings();
 }
 
 // -- events ------------------------------------------------------------------------------------------------------

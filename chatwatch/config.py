@@ -173,9 +173,9 @@ class Settings:
             cron_secret=_get("CRON_SECRET"),
             alerts_poke_secret=_get("ALERTS_POKE_SECRET"),
             store_message_text=_bool("STORE_MESSAGE_TEXT", True),
-            message_text_retention_days=_int("MESSAGE_TEXT_RETENTION_DAYS", 180),
+            message_text_retention_days=_int("MESSAGE_TEXT_RETENTION_DAYS", 0),  # 0 keeps forever (2026-12-27)
             raw_event_retention_days=_int("RAW_EVENT_RETENTION_DAYS", 30),
-            message_retention_days=_int("MESSAGE_RETENTION_DAYS", 730),
+            message_retention_days=_int("MESSAGE_RETENTION_DAYS", 0),
             log_level=_get("LOG_LEVEL", "INFO").upper(),
         )
         if s.sla_manager_seconds < s.sla_staff_seconds:

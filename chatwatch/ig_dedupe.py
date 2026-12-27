@@ -68,8 +68,12 @@ def settle(conn: psycopg.Connection, conversation_id: int, m: NormalisedMessage,
     ).fetchone()
     if twin is None:
         return None
+    # The twin may be the AI's own reply (stored by replies.engine without a raw
+    # event, under the id Instagram's send returned, which is not the echo's):
+    # it stays the AI's, and a hand-over line stays one.
     conn.execute(
-        "update messages set external_id = %s, raw_event_id = %s, msg_type = %s, text = coalesce(text, %s) where id = %s",
+        "update messages set external_id = %s, raw_event_id = %s,"
+        " msg_type = case when sent_via = 'api' then msg_type else %s end, text = coalesce(text, %s) where id = %s",
         (m.external_id, raw_event_id, m.msg_type, text, twin["id"]),
     )
     return MERGED

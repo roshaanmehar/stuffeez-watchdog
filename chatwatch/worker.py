@@ -39,6 +39,7 @@ from .alerts import (
 from .config import Settings, load_dotenv
 from .db import connect
 from .push import make_sender
+from .replies import engine as replies_engine
 
 log = logging.getLogger("chatwatch.worker")
 
@@ -272,8 +273,9 @@ def tick(
                 instagram_api.poll_conversations(conn, settings, now, http)
         except httpx.HTTPError as exc:
             log.warning("instagram API unreachable: %s", exc)
+    replied = replies_engine.tick_safely(conn, settings, http)  # AI replies the database's reply clock missed
     heartbeat(conn)
-    return {"retried": retried, "alerts": sent, "purged": {k: v for k, v in purged.items() if v}}
+    return {"retried": retried, "alerts": sent, "purged": {k: v for k, v in purged.items() if v}, "replies": replied}
 
 
 def main() -> None:

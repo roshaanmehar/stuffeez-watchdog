@@ -129,7 +129,7 @@ def test_cron_needs_the_secret_and_reports_its_work(client, db):
     assert client.get("/api/cron/tick").status_code == 401
     assert client.get("/api/cron/tick", headers={"Authorization": "Bearer wrong"}).status_code == 401
     r = client.get("/api/cron/tick", headers={"Authorization": "Bearer cron-secret"})
-    assert r.status_code == 200 and set(r.json()) == {"retried", "alerts", "purged"}
+    assert r.status_code == 200 and set(r.json()) == {"retried", "alerts", "purged", "replies"}
     assert client.get("/healthz").status_code == 200  # the tick beat
 
 

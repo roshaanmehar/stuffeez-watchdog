@@ -16,7 +16,7 @@ from . import fastclock, ig_dedupe
 from .business_hours import BusinessHours
 from .config import Settings
 from .models import INSTAGRAM, WHATSAPP, NormalisedBatch, NormalisedMessage
-from .normalise import instagram, whatsapp_meta, whatsapp_ycloud
+from .normalise import instagram, whatsapp_meta, whatsapp_texnity, whatsapp_ycloud
 from .waits import DISMISSED, OUTBOUND, TimelineMessage, derive_waits
 
 log = logging.getLogger(__name__)
@@ -62,6 +62,8 @@ def normalise(channel: str, provider: str, body: Any, settings: Settings) -> Nor
         return NormalisedBatch(ignored=1)
     if channel == INSTAGRAM:
         return instagram.normalise(body)
+    if provider == "texnity":
+        return whatsapp_texnity.normalise(body, settings.wa_business_numbers)
     if provider == "ycloud":
         return whatsapp_ycloud.normalise(body, settings.wa_business_numbers)
     return whatsapp_meta.normalise(body, settings.wa_business_numbers)
@@ -225,7 +227,14 @@ def apply_batch(conn: psycopg.Connection, batch: NormalisedBatch, raw_event_id: 
         recompute(conn, conv_id, settings.hours)
     if affected:
         fastclock.nudge(conn, settings)  # a new wait's first alert, for the 10-second clock
+        _reply_clock(conn, affected)  # the AI's reply after the customer stops typing (replies/engine.py)
     return affected
+
+
+def _reply_clock(conn: psycopg.Connection, affected: set[int]) -> None:
+    from .replies import engine  # imports this module
+
+    engine.nudge(conn, affected)
 
 
 def recompute(conn: psycopg.Connection, conversation_id: int, hours: BusinessHours) -> None:
@@ -359,8 +368,17 @@ def purge(conn: psycopg.Connection, settings: Settings, now: datetime | None = N
         "alert_deliveries": ("delete from alert_deliveries where sent_at < %s", (msg_cut,)),
         "alert_receipts": ("delete from alert_receipts where received_at < %s", (msg_cut,)),
     }
+    # 0 days keeps forever (Roshaan, 2026-12-27: every message is kept for analysis).
+    forever = set()
+    if settings.message_text_retention_days <= 0:
+        forever.add("message_text")
+    if settings.message_retention_days <= 0:
+        forever.update(("messages", "waits", "conversations", "account_events", "alerts", "alert_deliveries",
+                        "alert_receipts"))
+    if settings.raw_event_retention_days <= 0:
+        forever.add("raw_events")
     for name, (sql, params) in statements.items():
-        done[name] = conn.execute(sql, params).rowcount
+        done[name] = 0 if name in forever else conn.execute(sql, params).rowcount
     if any(done.values()):
         log.info("retention sweep: %s", json.dumps(done))
     return done
