@@ -206,12 +206,12 @@ window.AlertsMore = (() => {
         ? `<details><summary class="small muted">What the events look like, with every value left out</summary>
             <pre class="mono small" style="white-space:pre-wrap;margin:8px 0 0">${esc(JSON.stringify(d.shapes, null, 2))}</pre></details>`
         : "";
-      body = `<p style="margin:0">${plural(d.events, "event")} kept, the last at ${clock(d.last_at, true)}. They are stored and not read yet: these chats do not alert until the WhatsApp reader for Texnity is built.</p>
+      body = `<p style="margin:0">${plural(d.events, "event")} received, the last at ${clock(d.last_at, true)}. Message events become WhatsApp chats as they arrive; any other event is kept and not read.</p>
         <div class="scroll"><table><thead><tr><th>Event</th><th class="num">Kept</th><th class="num">Last</th></tr></thead><tbody>${rows}</tbody></table></div>
         <p class="small muted" style="margin:0">Headers that may carry a signature: ${d.signature_headers.length ? d.signature_headers.map((h) => `<span class="mono">${esc(h)}</span>`).join(", ") : NONE}</p>
         ${shapes}`;
     }
-    el.innerHTML = `<div class="card"><div class="head"><h3>WhatsApp through Texnity</h3><span class="badge info">Capture only</span></div>
+    el.innerHTML = `<div class="card"><div class="head"><h3>WhatsApp through Texnity</h3><span class="badge good">Connected</span></div>
       <div class="body list">${body}</div></div>`;
   }
 
